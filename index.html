@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, viewport-fit=cover"
+  >
+
+  <meta name="theme-color" content="#0f5a43">
+
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <meta
+    name="apple-mobile-web-app-status-bar-style"
+    content="black-translucent"
+  >
+
+  <meta
+    name="apple-mobile-web-app-title"
+    content="Gift Tracker"
+  >
+
+  <title>Christmas Gift Tracker</title>
+
+  <link
+    rel="manifest"
+    href="manifest.webmanifest"
+  >
+
+  <link
+    rel="apple-touch-icon"
+    href="icon-192.png"
+  >
+
+  <link
+    rel="stylesheet"
+    href="styles.css"
+  >
+
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+
+  <header>
+    <div>
+      <small>CHRISTMAS 2026</small>
+      <h1>Gift Tracker</h1>
+    </div>
+
+    <button
+      class="icon-btn"
+      id="settingsBtn"
+      type="button"
+      aria-label="Settings"
+    >
+      ⚙️
+    </button>
+  </header>
+
+
+  <main>
+
+    <section class="summary card">
+
+      <div>
+        <span>Total spent</span>
+        <strong id="totalSpent">$0.00</strong>
+      </div>
+
+      <div>
+        <span>Purchases</span>
+        <strong id="purchaseCount">0</strong>
+      </div>
+
+    </section>
+
+
+    <section
+      class="filters"
+      aria-label="Purchase filters"
+    >
+
+      <button
+        class="chip active"
+        type="button"
+        data-filter="all"
+      >
+        🎁 <span id="allCount">0</span> All
+      </button>
+
+      <button
+        class="chip"
+        type="button"
+        data-filter="Stocking"
+      >
+        🧦 <span id="stockCount">0</span> Stocking
+      </button>
+
+      <button
+        class="chip"
+        type="button"
+        data-filter="Gift"
+      >
+        🎄 <span id="giftCount">0</span> Gifts
+      </button>
+
+    </section>
+
+
+    <section>
+
+      <div class="section-title">
+
+        <h2>By child</h2>
+
+        <button
+          class="text-btn"
+          id="manageBtn"
+          type="button"
+        >
+          Manage
+        </button>
+
+      </div>
+
+      <div
+        id="peopleCards"
+        class="people-grid"
+      ></div>
+
+    </section>
+
+
+    <section>
+
+      <div class="section-title">
+
+        <h2>Purchases</h2>
+
+        <button
+          class="text-btn"
+          id="importBtn"
+          type="button"
+        >
+          Import Excel
+        </button>
+
+      </div>
+
+      <input
+        id="search"
+        type="search"
+        placeholder="⌕ Search items or children"
+      >
+
+      <div id="purchaseList"></div>
+
+    </section>
+
+  </main>
+
+
+  <button
+    id="addBtn"
+    class="fab"
+    type="button"
+  >
+    ＋ Add purchase
+  </button>
+
+
+  <input
+    id="fileInput"
+    type="file"
+    accept=".xlsx,.xls,.csv"
+    hidden
+  >
+
+
+  <!-- ======================================================
+       PURCHASE DIALOG
+       ====================================================== -->
+
+  <dialog id="purchaseDialog">
+
+    <form id="purchaseForm">
+
+      <div class="dialog-head">
+
+        <h2 id="formTitle">
+          Add purchase
+        </h2>
+
+        <button
+          id="closePurchaseBtn"
+          type="button"
+          class="icon-btn"
+          aria-label="Close purchase window"
+        >
+          ✕
+        </button>
+
+      </div>
+
+
+      <input
+        type="hidden"
+        id="editId"
+      >
+
+
+      <label>
+        Date bought
+
+        <input
+          id="dateBought"
+          type="date"
+          required
+        >
+      </label>
+
+
+      <label>
+        Item
+
+        <input
+          id="item"
+          type="text"
+          required
+          placeholder="Example: Invisible ink pens"
+        >
+      </label>
+
+
+      <label>
+        Price
+
+        <input
+          id="price"
+          type="number"
+          min="0"
+          step="0.01"
+          required
+          placeholder="0.00"
+        >
+      </label>
+
+
+      <label>
+        Child name
+
+        <select
+          id="child"
+          required
+        ></select>
+      </label>
+
+
+      <label>
+        Gift or stocking
+
+        <select
+          id="type"
+          required
+        >
+          <option value="Stocking">
+            Stocking
+          </option>
+
+          <option value="Gift">
+            Gift
+          </option>
+        </select>
+      </label>
+
+
+      <label>
+        Store
+        <span class="optional">
+          optional
+        </span>
+
+        <input
+          id="store"
+          type="text"
+          placeholder="Walmart, Amazon..."
+        >
+      </label>
+
+
+      <label class="check">
+
+        <input
+          id="wrapped"
+          type="checkbox"
+        >
+
+        Wrapped
+
+      </label>
+
+
+      <div class="actions">
+
+        <button
+          id="cancelPurchaseBtn"
+          type="button"
+          class="secondary"
+        >
+          Cancel
+        </button>
+
+        <button type="submit">
+          Save purchase
+        </button>
+
+      </div>
+
+    </form>
+
+  </dialog>
+
+
+  <!-- ======================================================
+       IMPORT DIALOG
+       ====================================================== -->
+
+  <dialog id="importDialog">
+
+    <form method="dialog">
+
+      <div class="dialog-head">
+
+        <h2>Import spreadsheet</h2>
+
+        <button
+          value="cancel"
+          class="icon-btn"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+
+      </div>
+
+
+      <p class="muted">
+        The first sheet should contain:
+        Date bought, Item, price, Child Name,
+        and Gift or Stocking.
+        Header capitalization does not matter.
+      </p>
+
+
+      <div
+        id="importStatus"
+        class="notice"
+      ></div>
+
+
+      <div
+        id="importPreview"
+        class="preview"
+      ></div>
+
+
+      <div class="actions">
+
+        <button
+          value="cancel"
+          class="secondary"
+        >
+          Cancel
+        </button>
+
+        <button
+          id="confirmImport"
+          type="button"
+          disabled
+        >
+          Import rows
+        </button>
+
+      </div>
+
+    </form>
+
+  </dialog>
+
+
+  <!-- ======================================================
+       PEOPLE DIALOG
+       ====================================================== -->
+
+  <dialog id="peopleDialog">
+
+    <form
+      method="dialog"
+      id="peopleForm"
+    >
+
+      <div class="dialog-head">
+
+        <h2>Manage children</h2>
+
+        <button
+          value="cancel"
+          class="icon-btn"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+
+      </div>
+
+
+      <div id="peopleEditor"></div>
+
+
+      <button
+        type="button"
+        class="secondary full"
+        id="addPerson"
+      >
+        ＋ Add child
+      </button>
+
+
+      <div class="actions">
+
+        <button
+          value="cancel"
+          class="secondary"
+        >
+          Cancel
+        </button>
+
+        <button type="submit">
+          Save
+        </button>
+
+      </div>
+
+    </form>
+
+  </dialog>
+
+
+  <!-- ======================================================
+       SETTINGS DIALOG
+       ====================================================== -->
+
+  <dialog id="settingsDialog">
+
+    <form method="dialog">
+
+      <div class="dialog-head">
+
+        <h2>Settings &amp; backup</h2>
+
+        <button
+          value="cancel"
+          class="icon-btn"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+
+      </div>
+
+
+      <button
+        type="button"
+        class="secondary full"
+        id="exportBtn"
+      >
+        Export JSON backup
+      </button>
+
+
+      <button
+        type="button"
+        class="danger full"
+        id="clearBtn"
+      >
+        Clear all purchases
+      </button>
+
+
+      <p class="muted">
+        Data is stored on this device.
+        Export a backup before clearing browser
+        data or changing phones.
+      </p>
+
+    </form>
+
+  </dialog>
+
+
+  <!-- ======================================================
+       CHILD EDITOR TEMPLATE
+       ====================================================== -->
+
+  <template id="personRowTemplate">
+
+    <div class="person-row">
+
+      <input
+        class="person-name"
+        aria-label="Child name"
+      >
+
+      <span>$</span>
+
+      <input
+        class="person-budget"
+        type="number"
+        min="0"
+        step="1"
+        aria-label="Budget"
+      >
+
+      <button
+        type="button"
+        class="remove-person"
+        aria-label="Remove"
+      >
+        ✕
+      </button>
+
+    </div>
+
+  </template>
+
+
+  <script src="app.js"></script>
+
+</body>
+</html>

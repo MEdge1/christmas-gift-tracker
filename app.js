@@ -4,27 +4,382 @@
 // Purchase data is stored locally on the device.
 // ============================================================
 
-// ---------- Default data ----------
+// ---------- Storage keys and schema ----------
+// Storage key is unchanged from V2. See README "Data format".
 
-const seedPeople = [
-  { name: "Unassigned", budget: 0 }
-];
+const KEY = "christmasTrackerV2";
+const SCHEMA_VERSION = 3;
+const RECOVERY_PREFIX = "christmasTrackerRecovery.";
 
-const seedPurchases = [];
+const newId = () => crypto.randomUUID();
+
+const isPlainObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function createDefaultState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    people: [{ id: newId(), name: "Unassigned", budget: 0 }],
+    purchases: []
+  };
+}
+
+
+// ---------- Storage with verification ----------
+
+// Writes the state and reads it back to confirm the browser kept it.
+function writeStoredState(state) {
+  const json = JSON.stringify(state);
+
+  try {
+    localStorage.setItem(KEY, json);
+    return localStorage.getItem(KEY) === json;
+  } catch (error) {
+    return false;
+  }
+}
+
+// Copies a raw stored value under a new recovery key. Existing keys are never overwritten.
+function preserveRawValue(raw, reason) {
+  const key =
+    RECOVERY_PREFIX +
+    `${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+
+  const json = JSON.stringify({
+    savedAt: new Date().toISOString(),
+    reason,
+    raw
+  });
+
+  try {
+    localStorage.setItem(key, json);
+    return localStorage.getItem(key) === json;
+  } catch (error) {
+    return false;
+  }
+}
+
+
+// ---------- Validation and migration ----------
+
+// Returns { ok: false, reason } or { ok: true, state, changed, wasCurrent, summary }.
+// Valid values are kept as they are. Only missing or broken IDs, unknown recipients,
+// and unusable records are changed. Unusable records are reported, not silently kept.
+function migrateState(data) {
+  if (!isPlainObject(data)) {
+    return { ok: false, reason: "not a JSON object" };
+  }
+
+  if (!Array.isArray(data.people)) {
+    return { ok: false, reason: "people is not an array" };
+  }
+
+  if (!Array.isArray(data.purchases)) {
+    return { ok: false, reason: "purchases is not an array" };
+  }
+
+  if (
+    data.schemaVersion !== undefined &&
+    data.schemaVersion !== SCHEMA_VERSION
+  ) {
+    return {
+      ok: false,
+      reason: `unsupported schemaVersion ${data.schemaVersion}`
+    };
+  }
+
+  const wasCurrent = data.schemaVersion === SCHEMA_VERSION;
+
+  const summary = {
+    droppedPeople: 0,
+    droppedPurchases: 0,
+    repaired: 0,
+    orphaned: 0,
+    duplicateNames: 0,
+    createdFallback: false
+  };
+
+  const people = [];
+  const peopleIds = new Set();
+
+  // Recipients keep their order. A missing or duplicate ID gets a new one.
+  data.people.forEach((raw) => {
+    const name = isPlainObject(raw) ? String(raw.name ?? "").trim() : "";
+
+    if (!name) {
+      summary.droppedPeople++;
+      return;
+    }
+
+    let id = typeof raw.id === "string" ? raw.id : "";
+
+    // V2 records have no IDs yet, so generating them is not a repair.
+    if (!id || peopleIds.has(id)) {
+      if (wasCurrent || id) {
+        summary.repaired++;
+      }
+
+      id = newId();
+    }
+
+    const budget = Number(raw.budget);
+    const safeBudget = Number.isFinite(budget) && budget >= 0 ? budget : 0;
+
+    if (raw.budget !== safeBudget) {
+      summary.repaired++;
+    }
+
+    if (people.some((person) => person.name === name)) {
+      summary.duplicateNames++;
+    }
+
+    people.push({ id, name, budget: safeBudget });
+  });
+
+  // V2 purchases match a recipient by name. Exact match wins. Otherwise
+  // a case-insensitive match is used. If names repeat, the first recipient wins.
+  const findByName = (name) => {
+    const exact = people.find((person) => person.name === name);
+
+    if (exact) {
+      return exact;
+    }
+
+    const wanted = name.toLowerCase();
+
+    return (
+      people.find((person) => person.name.toLowerCase() === wanted) ||
+      null
+    );
+  };
+
+  const ensureFallback = () => {
+    let fallback = people.find(
+      (person) => person.name.toLowerCase() === "unassigned"
+    );
+
+    if (!fallback) {
+      fallback = { id: newId(), name: "Unassigned", budget: 0 };
+      people.push(fallback);
+      summary.createdFallback = true;
+    }
+
+    return fallback;
+  };
+
+  const purchaseIds = new Set();
+  const purchases = [];
+
+  data.purchases.forEach((raw) => {
+    if (!isPlainObject(raw)) {
+      summary.droppedPurchases++;
+      return;
+    }
+
+    const item = String(raw.item ?? "");
+
+    const price =
+      typeof raw.price === "string" && raw.price.trim() !== ""
+        ? Number(raw.price)
+        : raw.price;
+
+    if (
+      !item.trim() ||
+      typeof price !== "number" ||
+      !Number.isFinite(price) ||
+      price < 0
+    ) {
+      summary.droppedPurchases++;
+      return;
+    }
+
+    let id = typeof raw.id === "string" ? raw.id : "";
+
+    // V2 purchases have IDs already. A missing or duplicate ID gets a new one.
+    if (!id || purchaseIds.has(id)) {
+      if (wasCurrent || id) {
+        summary.repaired++;
+      }
+
+      id = newId();
+    }
+
+    purchaseIds.add(id);
+
+    const recipient = wasCurrent
+      ? people.find((person) => person.id === raw.recipientId)
+      : findByName(String(raw.child ?? "").trim());
+
+    let owner = recipient;
+
+    if (!owner) {
+      summary.orphaned++;
+      owner = ensureFallback();
+    }
+
+    purchases.push({
+      id,
+      date: String(raw.date ?? ""),
+      item,
+      price,
+      recipientId: owner.id,
+      type: String(raw.type ?? ""),
+      store: String(raw.store ?? ""),
+      wrapped: Boolean(raw.wrapped)
+    });
+  });
+
+  if (!people.length) {
+    people.push({ id: newId(), name: "Unassigned", budget: 0 });
+    summary.createdFallback = true;
+  }
+
+  const changed =
+    !wasCurrent ||
+    summary.droppedPeople > 0 ||
+    summary.droppedPurchases > 0 ||
+    summary.repaired > 0 ||
+    summary.orphaned > 0 ||
+    summary.createdFallback;
+
+  return {
+    ok: true,
+    state: { schemaVersion: SCHEMA_VERSION, people, purchases },
+    changed,
+    wasCurrent,
+    summary
+  };
+}
+
+
+// ---------- Startup loading ----------
+
+// Never throws, so damaged storage cannot stop the app from starting.
+// Returns { state, notice }. A notice is a message to show the user, or null.
+function loadInitialState() {
+  let raw;
+
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch (error) {
+    return {
+      state: createDefaultState(),
+      notice: "Browser storage is unavailable. Changes will not be saved."
+    };
+  }
+
+  if (raw === null || raw.trim() === "") {
+    const state = createDefaultState();
+
+    return {
+      state,
+      notice: writeStoredState(state)
+        ? null
+        : "Browser storage is unavailable. Changes will not be saved."
+    };
+  }
+
+  let result;
+
+  try {
+    result = migrateState(JSON.parse(raw));
+  } catch (error) {
+    result = { ok: false, reason: "malformed JSON" };
+  }
+
+  if (!result.ok) {
+    if (!preserveRawValue(raw, result.reason)) {
+      return {
+        state: createDefaultState(),
+        notice:
+          `Saved data could not be read (${result.reason}) and could not be copied, ` +
+          "so it was left untouched. Clear this site's data only after exporting it elsewhere."
+      };
+    }
+
+    const state = createDefaultState();
+
+    return {
+      state,
+      notice:
+        `Saved data could not be read (${result.reason}). ` +
+        `A copy is kept in browser storage under keys starting with "${RECOVERY_PREFIX}". ` +
+        "The app started with an empty recipient list."
+    };
+  }
+
+  if (!result.changed) {
+    return { state: result.state, notice: null };
+  }
+
+  if (!preserveRawValue(raw, result.wasCurrent ? "repair" : "v2-migration")) {
+    return {
+      state: result.state,
+      notice:
+        "Could not save a recovery copy of your data, so it was not changed. " +
+        "Export a backup before making changes."
+    };
+  }
+
+  if (!writeStoredState(result.state)) {
+    return {
+      state: result.state,
+      notice:
+        "Could not save the updated data format to this browser. " +
+        "Export a backup before making changes."
+    };
+  }
+
+  return { state: result.state, notice: describeMigration(result) };
+}
+
+function describeMigration(result) {
+  const s = result.summary;
+
+  const lines = [
+    "Your data was updated to the new format. The original is kept in browser storage under keys starting with " +
+      `"${RECOVERY_PREFIX}".`
+  ];
+
+  if (s.droppedPeople) {
+    lines.push(`${s.droppedPeople} recipient(s) with no name were skipped.`);
+  }
+
+  if (s.droppedPurchases) {
+    lines.push(
+      `${s.droppedPurchases} purchase(s) with no item or valid price were skipped.`
+    );
+  }
+
+  if (s.orphaned) {
+    lines.push(
+      `${s.orphaned} purchase(s) with an unknown recipient were moved to Unassigned.`
+    );
+  }
+
+  if (s.duplicateNames) {
+    lines.push(
+      `${s.duplicateNames} recipient name(s) appear more than once. Purchases use the first recipient with that name.`
+    );
+  }
+
+  if (s.repaired) {
+    lines.push(`${s.repaired} value(s) repaired (missing or duplicate IDs, or invalid budgets).`);
+  }
+
+  return lines.join("\n");
+}
 
 
 // ---------- Application state ----------
 
-const KEY = "christmasTrackerV2";
+const startup = loadInitialState();
 
-let state =
-  JSON.parse(localStorage.getItem(KEY) || "null") || {
-    people: seedPeople,
-    purchases: seedPurchases
-  };
+let state = startup.state;
 
 let filter = "all";
 let pendingImport = [];
+
 
 
 // ---------- Helpers ----------
@@ -38,7 +393,10 @@ const money = (number) =>
   }).format(number || 0);
 
 function save() {
-  localStorage.setItem(KEY, JSON.stringify(state));
+  if (!writeStoredState(state)) {
+    alert("Changes could not be saved to this browser. Export a backup now.");
+  }
+
   render();
 }
 
@@ -57,11 +415,22 @@ function esc(value) {
 }
 
 function formatDate(dateString) {
-  if (!dateString) return "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateString ?? ""));
 
-  const [year, month, day] = dateString.split("-");
+  if (!match) {
+    return String(dateString ?? "");
+  }
 
-  return `${month}/${day}/${year}`;
+  return `${match[2]}/${match[3]}/${match[1]}`;
+}
+
+
+// Recipient name for a purchase's recipientId.
+
+function recipientName(recipientId) {
+  const person = state.people.find((item) => item.id === recipientId);
+
+  return person ? person.name : "Unassigned";
 }
 
 
@@ -86,7 +455,7 @@ function render() {
       filter === "all" || purchase.type === filter;
 
     const searchableText =
-      `${purchase.item} ${purchase.child} ${purchase.store}`.toLowerCase();
+      `${purchase.item} ${recipientName(purchase.recipientId)} ${purchase.store}`.toLowerCase();
 
     return matchesFilter && searchableText.includes(query);
   });
@@ -115,7 +484,7 @@ function render() {
   $("#peopleCards").innerHTML = state.people
     .map((person) => {
       const personPurchases = state.purchases.filter(
-        (purchase) => purchase.child === person.name
+        (purchase) => purchase.recipientId === person.id
       );
 
       const spent = personPurchases.reduce(
@@ -175,7 +544,7 @@ function render() {
               <h3>${esc(purchase.item)}</h3>
 
               <div class="meta">
-                ${esc(purchase.child)}
+                ${esc(recipientName(purchase.recipientId))}
                 · ${esc(formatDate(purchase.date))}
                 ${
                   purchase.store
@@ -229,7 +598,7 @@ function updateChildSelect() {
   $("#child").innerHTML = state.people
     .map(
       (person) =>
-        `<option value="${esc(person.name)}">${esc(person.name)}</option>`
+        `<option value="${esc(person.id)}">${esc(person.name)}</option>`
     )
     .join("");
 
@@ -337,7 +706,7 @@ window.editPurchase = (id) => {
 
 
   $("#child").value =
-    purchase.child;
+    purchase.recipientId;
 
 
   $("#type").value =
@@ -389,7 +758,7 @@ $("#purchaseForm").addEventListener("submit", (event) => {
     date: $("#dateBought").value,
     item: $("#item").value.trim(),
     price: Number($("#price").value),
-    child: $("#child").value,
+    recipientId: $("#child").value,
     type: $("#type").value,
     store: $("#store").value.trim(),
     wrapped: $("#wrapped").checked
@@ -763,26 +1132,34 @@ function showImportPreview() {
 }
 
 
+// Returns the recipient with this name (ignoring case), or adds one.
+
+function findOrAddRecipient(name) {
+  const wanted = name.trim().toLowerCase();
+
+  const existing = state.people.find(
+    (person) => person.name.toLowerCase() === wanted
+  );
+
+  if (existing) {
+    return existing;
+  }
+
+  const person = { id: newId(), name: name.trim(), budget: 300 };
+
+  state.people.push(person);
+
+  return person;
+}
+
+
 $("#confirmImport").onclick = () => {
   const validRows = pendingImport
     .filter((row) => row.valid)
-    .map(({ valid, ...row }) => row);
-
-
-  validRows.forEach((row) => {
-    const childExists = state.people.some(
-      (person) =>
-        person.name.toLowerCase() ===
-        row.child.toLowerCase()
-    );
-
-    if (!childExists) {
-      state.people.push({
-        name: row.child,
-        budget: 300
-      });
-    }
-  });
+    .map(({ valid, child, ...row }) => ({
+      ...row,
+      recipientId: findOrAddRecipient(child).id
+    }));
 
 
   state.purchases.push(...validRows);
@@ -805,14 +1182,18 @@ function renderPeopleEditor() {
   container.innerHTML = "";
 
   state.people.forEach((person) => {
-    addPersonRow(person.name, person.budget);
+    addPersonRow(person.name, person.budget, person.id);
   });
 }
 
 
-function addPersonRow(name = "", budget = 300) {
+function addPersonRow(name = "", budget = 300, id = "") {
   const row =
     $("#personRowTemplate").content.cloneNode(true);
+
+  const personRow = row.querySelector(".person-row");
+
+  personRow.dataset.id = id;
 
   row.querySelector(".person-name").value = name;
 
@@ -844,10 +1225,12 @@ $("#addPerson").onclick = () => {
 $("#peopleForm").onsubmit = (event) => {
   event.preventDefault();
 
-  state.people = [
+  const people = [
     ...document.querySelectorAll(".person-row")
   ]
     .map((row) => ({
+      id: row.dataset.id || newId(),
+
       name: row
         .querySelector(".person-name")
         .value.trim(),
@@ -859,9 +1242,37 @@ $("#peopleForm").onsubmit = (event) => {
     }))
     .filter((person) => person.name);
 
+  // Purchases of removed recipients move to Unassigned, so none are lost.
+  const keptIds = new Set(people.map((person) => person.id));
+
+  const orphaned = state.purchases.filter(
+    (purchase) => !keptIds.has(purchase.recipientId)
+  );
+
+  if (orphaned.length || !people.length) {
+    let fallback = people.find(
+      (person) => person.name.toLowerCase() === "unassigned"
+    );
+
+    if (!fallback) {
+      fallback = { id: newId(), name: "Unassigned", budget: 0 };
+      people.push(fallback);
+    }
+
+    orphaned.forEach((purchase) => {
+      purchase.recipientId = fallback.id;
+    });
+  }
+
+  state.people = people;
+
   save();
 
   $("#peopleDialog").close();
+
+  if (orphaned.length) {
+    toast(`${orphaned.length} purchase(s) moved to Unassigned`);
+  }
 };
 
 
@@ -924,13 +1335,11 @@ $("#backupFileInput").addEventListener("change", async (event) => {
     const backup = JSON.parse(text);
 
 
-    // Validate basic backup structure
+    // Migrate V2 or current backups. Anything unreadable is rejected.
 
-    if (
-      !backup ||
-      !Array.isArray(backup.people) ||
-      !Array.isArray(backup.purchases)
-    ) {
+    const migrated = migrateState(backup);
+
+    if (!migrated.ok) {
       throw new Error(
         "This does not appear to be a valid Gift Tracker backup."
       );
@@ -939,8 +1348,8 @@ $("#backupFileInput").addEventListener("change", async (event) => {
 
     const shouldImport = confirm(
       `Import this backup?\n\n` +
-      `Children: ${backup.people.length}\n` +
-      `Purchases: ${backup.purchases.length}\n\n` +
+      `Children: ${migrated.state.people.length}\n` +
+      `Purchases: ${migrated.state.purchases.length}\n\n` +
       `This will replace the information currently stored on this device.`
     );
 
@@ -951,20 +1360,25 @@ $("#backupFileInput").addEventListener("change", async (event) => {
     }
 
 
-    // Replace current data with backup
+    // Keep a recovery copy of the data being replaced
 
-    state = {
-      people: backup.people,
-      purchases: backup.purchases
-    };
+    const current = localStorage.getItem(KEY);
+
+    if (current !== null) {
+      preserveRawValue(current, "before-backup-import");
+    }
 
 
-    // Save imported state
+    // Replace current data with the migrated backup
 
-    localStorage.setItem(
-      KEY,
-      JSON.stringify(state)
-    );
+    state = migrated.state;
+
+    if (!writeStoredState(state)) {
+      alert(
+        "The backup was loaded, but this browser could not save it. " +
+        "Export a backup before closing the app."
+      );
+    }
 
 
     // Refresh the app
@@ -1055,3 +1469,7 @@ if ("serviceWorker" in navigator) {
 // ---------- Initial render ----------
 
 render();
+
+if (startup.notice) {
+  alert(startup.notice);
+}

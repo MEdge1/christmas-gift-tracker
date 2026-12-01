@@ -871,12 +871,12 @@ $("#settingsBtn").onclick = () => {
 };
 
 
+// ------------------------------------------------------------
+// Export backup
+// ------------------------------------------------------------
+
 $("#exportBtn").onclick = () => {
-  const backup = JSON.stringify(
-    state,
-    null,
-    2
-  );
+  const backup = JSON.stringify(state, null, 2);
 
   const blob = new Blob([backup], {
     type: "application/json"
@@ -887,32 +887,138 @@ $("#exportBtn").onclick = () => {
   const link = document.createElement("a");
 
   link.href = url;
-
-  link.download =
-    "christmas-gift-tracker-backup.json";
+  link.download = "christmas-gift-tracker-backup.json";
 
   link.click();
 
   URL.revokeObjectURL(url);
+
+  toast("Backup exported");
 };
 
 
-$("#clearBtn").onclick = () => {
-  if (
-    !confirm(
-      "Clear every purchase? This cannot be undone."
-    )
-  ) {
+// ------------------------------------------------------------
+// Import backup
+// ------------------------------------------------------------
+
+$("#importBackupBtn").onclick = () => {
+  $("#backupFileInput").click();
+};
+
+
+$("#backupFileInput").addEventListener("change", async (event) => {
+
+  const file = event.target.files[0];
+
+  if (!file) {
     return;
   }
+
+  try {
+
+    const text = await file.text();
+
+    const backup = JSON.parse(text);
+
+
+    // Validate basic backup structure
+
+    if (
+      !backup ||
+      !Array.isArray(backup.people) ||
+      !Array.isArray(backup.purchases)
+    ) {
+      throw new Error(
+        "This does not appear to be a valid Gift Tracker backup."
+      );
+    }
+
+
+    const shouldImport = confirm(
+      `Import this backup?\n\n` +
+      `Children: ${backup.people.length}\n` +
+      `Purchases: ${backup.purchases.length}\n\n` +
+      `This will replace the information currently stored on this device.`
+    );
+
+
+    if (!shouldImport) {
+      event.target.value = "";
+      return;
+    }
+
+
+    // Replace current data with backup
+
+    state = {
+      people: backup.people,
+      purchases: backup.purchases
+    };
+
+
+    // Save imported state
+
+    localStorage.setItem(
+      KEY,
+      JSON.stringify(state)
+    );
+
+
+    // Refresh the app
+
+    render();
+
+
+    // Close settings
+
+    $("#settingsDialog").close();
+
+
+    toast(
+      `${state.purchases.length} purchases restored`
+    );
+
+
+  } catch (error) {
+
+    alert(
+      "The backup could not be imported.\n\n" +
+      error.message
+    );
+
+  }
+
+
+  // Allow the same backup file to be selected again later
+
+  event.target.value = "";
+
+});
+
+
+// ------------------------------------------------------------
+// Clear purchases
+// ------------------------------------------------------------
+
+$("#clearBtn").onclick = () => {
+
+  const shouldClear = confirm(
+    "Clear every purchase? This cannot be undone."
+  );
+
+  if (!shouldClear) {
+    return;
+  }
+
 
   state.purchases = [];
 
   save();
 
   $("#settingsDialog").close();
-};
 
+  toast("Purchases cleared");
+};
 
 // ============================================================
 // Toast notifications

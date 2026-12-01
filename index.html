@@ -457,51 +457,62 @@
 
   <dialog id="settingsDialog">
 
-    <form method="dialog">
+  <form method="dialog">
 
-      <div class="dialog-head">
+    <div class="dialog-head">
 
-        <h2>Settings &amp; backup</h2>
-
-        <button
-          value="cancel"
-          class="icon-btn"
-          aria-label="Close"
-        >
-          ✕
-        </button>
-
-      </div>
-
+      <h2>Settings &amp; backup</h2>
 
       <button
-        type="button"
-        class="secondary full"
-        id="exportBtn"
+        value="cancel"
+        class="icon-btn"
+        aria-label="Close"
       >
-        Export JSON backup
+        ✕
       </button>
 
+    </div>
 
-      <button
-        type="button"
-        class="danger full"
-        id="clearBtn"
-      >
-        Clear all purchases
-      </button>
+    <button
+      type="button"
+      class="secondary full"
+      id="exportBtn"
+    >
+      Export JSON backup
+    </button>
 
+    <button
+      type="button"
+      class="secondary full"
+      id="importBackupBtn"
+    >
+      Import JSON backup
+    </button>
 
-      <p class="muted">
-        Data is stored on this device.
-        Export a backup before clearing browser
-        data or changing phones.
-      </p>
+    <input
+      type="file"
+      id="backupFileInput"
+      accept=".json,application/json"
+      hidden
+    >
 
-    </form>
+    <button
+      type="button"
+      class="danger full"
+      id="clearBtn"
+    >
+      Clear all purchases
+    </button>
 
-  </dialog>
+    <p class="muted">
+      Your data is stored on this device.
+      Export a backup before clearing browser data
+      or changing phones.
+    </p>
 
+  </form>
+
+</dialog>
 
   <!-- ======================================================
        CHILD EDITOR TEMPLATE

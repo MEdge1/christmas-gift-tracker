@@ -46,7 +46,7 @@ The app is served by GitHub Pages from the repository root. All asset paths are 
 - The first visit, which downloads the app files.
 - Excel (XLS and XLSX) import. The SheetJS library loads from `cdn.sheetjs.com`, and the app does not store it for offline use. Offline, the app shows "The Excel reader could not load" and CSV import still works. Browsers may keep the library in their own HTTP cache, but the app does not rely on that.
 
-**How updates arrive:** when online, the app requests `index.html` and its other files from the server first, so a deployed change is used on the next load. Offline copies are used only when the server cannot be reached. When a new version of the service worker takes control of an open app, the app reloads itself once. If a dialog is open, the reload waits until the dialog closes, so unsaved input is not lost.
+**How updates arrive:** when online, the app requests `index.html` and its other files from the server first, so a deployed change is used on the next load. Offline copies are used only when the server cannot be reached. While the app is open, it checks for a new service-worker version on startup and again when the page becomes visible. It checks at most once every five minutes (`UPDATE_CHECK_INTERVAL_MS` in `app.js`). When a new version takes control of an open app, the app reloads itself once. If a dialog is open, the reload waits until the dialog closes, so unsaved input is not lost. A failed check, for example while offline, is ignored, and the cached app keeps working.
 
 **Users who installed the app before this change** need one manual reload after this version is deployed. Later updates apply automatically.
 

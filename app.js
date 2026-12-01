@@ -2224,9 +2224,41 @@ if ("serviceWorker" in navigator) {
     reloadWhenIdle();
   });
 
-  navigator.serviceWorker.register("sw.js").catch((error) => {
-    console.error("Offline support is unavailable:", error.message);
+  // A check runs at most once per interval. Without a limit, every time the app is
+  // brought forward would send a request for sw.js.
+  const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+
+  let registration = null;
+  let lastUpdateCheck = 0;
+
+  function checkForUpdate() {
+    if (!registration || Date.now() - lastUpdateCheck < UPDATE_CHECK_INTERVAL_MS) {
+      return;
+    }
+
+    lastUpdateCheck = Date.now();
+
+    // A failed check (for example, while offline) is not an error. The cached app keeps working.
+    registration.update().catch(() => {});
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      checkForUpdate();
+    }
   });
+
+  navigator.serviceWorker
+    .register("sw.js", { updateViaCache: "none" })
+    .then((reg) => {
+      registration = reg;
+      lastUpdateCheck = Date.now();
+
+      reg.update().catch(() => {});
+    })
+    .catch((error) => {
+      console.error("Offline support is unavailable:", error.message);
+    });
 }
 
 

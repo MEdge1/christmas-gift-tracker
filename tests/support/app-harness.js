@@ -42,7 +42,17 @@ function createElementStub(overrides = {}) {
 }
 
 function createDocumentStub() {
+  const listeners = new Map();
+
   return {
+    visibilityState: "visible",
+    addEventListener: (type, listener) => {
+      listeners.set(type, [...(listeners.get(type) || []), listener]);
+    },
+    // Calls every listener registered for an event type. Used by tests.
+    dispatch: (type) => {
+      (listeners.get(type) || []).forEach((listener) => listener({ type }));
+    },
     querySelector: () => createElementStub({ value: "", options: [], files: [] }),
     querySelectorAll: () => [],
     createElement: () => createElementStub(),
@@ -67,15 +77,18 @@ function createLocalStorage(initialEntries = {}) {
 }
 
 // Runs app.js once. Top-level code (startup loading, initial render) executes.
-function loadApp({ storage = {} } = {}) {
+// `navigator` and `document` can be replaced to test service-worker registration.
+function loadApp({ storage = {}, navigator = {}, document = {}, location = { reload() {} } } = {}) {
   const localStorage = createLocalStorage(storage);
   const alerts = [];
+  const documentStub = Object.assign(createDocumentStub(), document);
 
   const context = {
     localStorage,
     crypto: globalThis.crypto,
-    document: createDocumentStub(),
-    navigator: {},
+    document: documentStub,
+    navigator,
+    location,
     alert: (message) => alerts.push(message),
     confirm: () => true,
     console,
@@ -95,10 +108,10 @@ function loadApp({ storage = {} } = {}) {
   // Reads a top-level function, const, or class from app.js by name.
   const get = (name) => vm.runInContext(name, context);
 
-  return { get, localStorage, alerts };
+  return { get, localStorage, alerts, document: documentStub };
 }
 
 // Copies a value out of the vm realm so node:test deep comparisons behave normally.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-module.exports = { loadApp, plain };
+module.exports = { loadApp, plain, createDocumentStub, createElementStub };

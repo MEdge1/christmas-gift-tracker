@@ -6,7 +6,7 @@
 //
 // This worker never reads or writes localStorage, so purchase data is not affected.
 
-const APP_VERSION = "6";
+const APP_VERSION = "7";
 const CACHE_PREFIX = "christmas-gift-tracker-";
 const CACHE_NAME = `${CACHE_PREFIX}v${APP_VERSION}`;
 

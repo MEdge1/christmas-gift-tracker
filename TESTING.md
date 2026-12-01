@@ -224,6 +224,7 @@ This checks that an installed app gets a new release.
 - [ ] In developer tools (Application, then Service Workers), note the active version. In Cache Storage, note `christmas-gift-tracker-v<number>`.
 - [ ] Change a visible line in `app.js` (for example, a comment) and bump `APP_VERSION` in `sw.js`. Deploy or serve the change.
 - [ ] Reload the page, or wait for the update check. The new version is active. Cache Storage now shows only the new version name.
+- [ ] Keep the app open in a background tab for at least five minutes, then bring it forward. The new version is picked up without a manual reload (the page reloads once).
 - [ ] Clearing site data was **not** needed.
 
 ## 24. No reload loop

@@ -60,14 +60,194 @@ function preserveRawValue(raw, reason) {
 }
 
 
+// ---------- Import limits ----------
+
+// Imports larger than these limits are rejected before parsing.
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_SPREADSHEET_ROWS = 2000;
+const MAX_BACKUP_PURCHASES = 10000;
+
+// Recipients created by a spreadsheet import start with this budget.
+const IMPORTED_RECIPIENT_BUDGET = 0;
+
+// An error whose message is safe to show to the user.
+class ImportError extends Error {}
+
+
+// ---------- Field validation ----------
+
+// Trimmed text for strings and finite numbers. Anything else becomes "".
+function cleanText(value) {
+  if (typeof value === "string") {
+    return value.trim();
+  }
+
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+
+  return "";
+}
+
+// Accepts 12, "12", "$12.50", "1,234.50", and "0". Rejects blanks, negatives, and other text.
+function parsePrice(value) {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return { error: "Invalid price" };
+    }
+
+    if (value < 0) {
+      return { error: "Negative price" };
+    }
+
+    return { value };
+  }
+
+  if (value === undefined || value === null) {
+    return { error: "Missing price" };
+  }
+
+  if (typeof value !== "string") {
+    return { error: "Invalid price" };
+  }
+
+  const text = value.replace(/[\s$]/g, "");
+
+  if (text === "") {
+    return { error: "Missing price" };
+  }
+
+  const match = /^(-?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?$/.exec(text);
+
+  if (!match) {
+    return { error: "Invalid price" };
+  }
+
+  if (match[1]) {
+    return { error: "Negative price" };
+  }
+
+  const number = Number(match[2].replace(/,/g, "") + (match[3] ?? ""));
+
+  return Number.isFinite(number) ? { value: number } : { error: "Invalid price" };
+}
+
+// Returns "YYYY-MM-DD" for a real calendar date, otherwise null.
+// Accepted text: YYYY-MM-DD, YYYY-M-D, M/D/YYYY, M-D-YYYY, and M/D/YY (read as 20YY).
+// Numbers are treated as Excel date serials. No timezone conversion is applied.
+function parseCalendarDate(value) {
+  if (typeof value === "number") {
+    return excelSerialToIso(value);
+  }
+
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const text = value.trim();
+
+  let match = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+
+  if (match) {
+    return isoIfRealDate(Number(match[1]), Number(match[2]), Number(match[3]));
+  }
+
+  match = /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4}|\d{2})$/.exec(text);
+
+  if (!match) {
+    return null;
+  }
+
+  const year =
+    match[3].length === 2 ? 2000 + Number(match[3]) : Number(match[3]);
+
+  return isoIfRealDate(year, Number(match[1]), Number(match[2]));
+}
+
+function isoIfRealDate(year, month, day) {
+  if (year < 1900) {
+    return null;
+  }
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+// Excel counts days from 1899-12-30. Serials below 61 are not used because of Excel's 1900 leap-year bug.
+function excelSerialToIso(serial) {
+  if (!Number.isFinite(serial) || serial < 61 || serial > 2958465) {
+    return null;
+  }
+
+  const date = new Date(
+    Date.UTC(1899, 11, 30) + Math.floor(serial) * 86400000
+  );
+
+  return isoIfRealDate(
+    date.getUTCFullYear(),
+    date.getUTCMonth() + 1,
+    date.getUTCDate()
+  );
+}
+
+// Accepts Gift, Gifts, Stocking, and Stockings in any capitalization.
+function normalizeType(value) {
+  const text = cleanText(value).toLowerCase();
+
+  if (text === "gift" || text === "gifts") {
+    return "Gift";
+  }
+
+  if (text === "stocking" || text === "stockings") {
+    return "Stocking";
+  }
+
+  return null;
+}
+
+// Returns true or false, or null when the value is not recognizable.
+function normalizeBoolean(value) {
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  if (value === 1 || value === 0) {
+    return value === 1;
+  }
+
+  if (typeof value === "string") {
+    const text = value.trim().toLowerCase();
+
+    if (text === "true") {
+      return true;
+    }
+
+    if (text === "false" || text === "") {
+      return false;
+    }
+  }
+
+  return null;
+}
+
+
 // ---------- Validation and migration ----------
 
 // Returns { ok: false, reason } or { ok: true, state, changed, wasCurrent, summary }.
-// Valid values are kept as they are. Only missing or broken IDs, unknown recipients,
-// and unusable records are changed. Unusable records are reported, not silently kept.
+// Valid values are kept. Each record that is skipped, repaired, or assigned to
+// Unassigned is listed in summary.issues. Skipped records are never saved.
 function migrateState(data) {
   if (!isPlainObject(data)) {
-    return { ok: false, reason: "not a JSON object" };
+    return { ok: false, reason: "it is not a JSON object" };
   }
 
   if (!Array.isArray(data.people)) {
@@ -78,59 +258,90 @@ function migrateState(data) {
     return { ok: false, reason: "purchases is not an array" };
   }
 
+  if (data.purchases.length > MAX_BACKUP_PURCHASES) {
+    return {
+      ok: false,
+      reason: `it has more than ${MAX_BACKUP_PURCHASES} purchases`
+    };
+  }
+
   if (
     data.schemaVersion !== undefined &&
     data.schemaVersion !== SCHEMA_VERSION
   ) {
     return {
       ok: false,
-      reason: `unsupported schemaVersion ${data.schemaVersion}`
+      reason: `schemaVersion ${data.schemaVersion} is not supported`
     };
   }
 
   const wasCurrent = data.schemaVersion === SCHEMA_VERSION;
 
-  const summary = {
-    droppedPeople: 0,
-    droppedPurchases: 0,
-    repaired: 0,
-    orphaned: 0,
-    duplicateNames: 0,
-    createdFallback: false
+  const issues = [];
+
+  const note = (kind, number, action, reason) => {
+    issues.push({ kind, number, action, reason });
   };
 
   const people = [];
   const peopleIds = new Set();
+  let duplicateNames = 0;
 
-  // Recipients keep their order. A missing or duplicate ID gets a new one.
-  data.people.forEach((raw) => {
-    const name = isPlainObject(raw) ? String(raw.name ?? "").trim() : "";
+  data.people.forEach((raw, index) => {
+    const number = index + 1;
 
-    if (!name) {
-      summary.droppedPeople++;
+    if (!isPlainObject(raw)) {
+      note("Recipient", number, "skipped", "it is not an object");
       return;
     }
 
-    let id = typeof raw.id === "string" ? raw.id : "";
+    const name = cleanText(raw.name);
 
-    // V2 records have no IDs yet, so generating them is not a repair.
-    if (!id || peopleIds.has(id)) {
-      if (wasCurrent || id) {
-        summary.repaired++;
+    if (!name) {
+      note("Recipient", number, "skipped", "the name is missing");
+      return;
+    }
+
+    const problems = [];
+
+    let id = typeof raw.id === "string" && raw.id.trim() !== "" ? raw.id : "";
+
+    // V2 recipients have no IDs yet, so generating one is not a repair.
+    if (!id) {
+      if (wasCurrent || raw.id !== undefined) {
+        problems.push("ID was invalid");
       }
 
       id = newId();
+    } else if (peopleIds.has(id)) {
+      problems.push("ID was duplicated");
+      id = newId();
     }
 
-    const budget = Number(raw.budget);
-    const safeBudget = Number.isFinite(budget) && budget >= 0 ? budget : 0;
+    peopleIds.add(id);
 
-    if (raw.budget !== safeBudget) {
-      summary.repaired++;
+    let budget = raw.budget;
+
+    if (typeof budget === "string" && budget.trim() !== "") {
+      budget = Number(budget);
+    }
+
+    let safeBudget =
+      typeof budget === "number" && Number.isFinite(budget) && budget >= 0
+        ? budget
+        : null;
+
+    if (safeBudget === null) {
+      problems.push("budget was invalid, set to $0");
+      safeBudget = 0;
     }
 
     if (people.some((person) => person.name === name)) {
-      summary.duplicateNames++;
+      duplicateNames++;
+    }
+
+    if (problems.length) {
+      note("Recipient", number, "repaired", problems.join("; "));
     }
 
     people.push({ id, name, budget: safeBudget });
@@ -153,6 +364,8 @@ function migrateState(data) {
     );
   };
 
+  let createdFallback = false;
+
   const ensureFallback = () => {
     let fallback = people.find(
       (person) => person.name.toLowerCase() === "unassigned"
@@ -161,7 +374,7 @@ function migrateState(data) {
     if (!fallback) {
       fallback = { id: newId(), name: "Unassigned", budget: 0 };
       people.push(fallback);
-      summary.createdFallback = true;
+      createdFallback = true;
     }
 
     return fallback;
@@ -170,77 +383,143 @@ function migrateState(data) {
   const purchaseIds = new Set();
   const purchases = [];
 
-  data.purchases.forEach((raw) => {
+  data.purchases.forEach((raw, index) => {
+    const number = index + 1;
+
     if (!isPlainObject(raw)) {
-      summary.droppedPurchases++;
+      note("Purchase", number, "skipped", "it is not an object");
       return;
     }
 
-    const item = String(raw.item ?? "");
+    const item = cleanText(raw.item);
 
-    const price =
-      typeof raw.price === "string" && raw.price.trim() !== ""
-        ? Number(raw.price)
-        : raw.price;
-
-    if (
-      !item.trim() ||
-      typeof price !== "number" ||
-      !Number.isFinite(price) ||
-      price < 0
-    ) {
-      summary.droppedPurchases++;
+    if (!item) {
+      note("Purchase", number, "skipped", "the item name is missing");
       return;
     }
 
-    let id = typeof raw.id === "string" ? raw.id : "";
+    const price = parsePrice(raw.price);
 
-    // V2 purchases have IDs already. A missing or duplicate ID gets a new one.
-    if (!id || purchaseIds.has(id)) {
-      if (wasCurrent || id) {
-        summary.repaired++;
+    if (price.error) {
+      note("Purchase", number, "skipped", price.error);
+      return;
+    }
+
+    const date = parseCalendarDate(raw.date);
+
+    if (!date) {
+      note(
+        "Purchase",
+        number,
+        "skipped",
+        "the date is missing or is not a real calendar date"
+      );
+      return;
+    }
+
+    const type = normalizeType(raw.type);
+
+    if (!type) {
+      note("Purchase", number, "skipped", "the type must be Gift or Stocking");
+      return;
+    }
+
+    const problems = [];
+
+    let id =
+      typeof raw.id === "string" && raw.id.trim() !== "" ? raw.id : "";
+
+    if (!id) {
+      if (wasCurrent || raw.id !== undefined) {
+        problems.push("ID was invalid");
       }
 
+      id = newId();
+    } else if (purchaseIds.has(id)) {
+      problems.push("ID was duplicated");
       id = newId();
     }
 
     purchaseIds.add(id);
 
+    let store = "";
+
+    if (typeof raw.store === "string") {
+      store = raw.store;
+    } else if (
+      typeof raw.store === "number" ||
+      typeof raw.store === "boolean"
+    ) {
+      store = String(raw.store);
+    } else if (raw.store !== undefined && raw.store !== null) {
+      problems.push("store was not text and was cleared");
+    }
+
+    let wrapped =
+      raw.wrapped === undefined || raw.wrapped === null
+        ? false
+        : normalizeBoolean(raw.wrapped);
+
+    if (wrapped === null) {
+      wrapped = false;
+      problems.push("wrapped was invalid, set to No");
+    }
+
     const recipient = wasCurrent
       ? people.find((person) => person.id === raw.recipientId)
-      : findByName(String(raw.child ?? "").trim());
+      : findByName(cleanText(raw.child));
 
     let owner = recipient;
 
     if (!owner) {
-      summary.orphaned++;
+      note(
+        "Purchase",
+        number,
+        "assigned",
+        "recipient not found, assigned to Unassigned"
+      );
       owner = ensureFallback();
+    }
+
+    if (problems.length) {
+      note("Purchase", number, "repaired", problems.join("; "));
     }
 
     purchases.push({
       id,
-      date: String(raw.date ?? ""),
+      date,
       item,
-      price,
+      price: price.value,
       recipientId: owner.id,
-      type: String(raw.type ?? ""),
-      store: String(raw.store ?? ""),
-      wrapped: Boolean(raw.wrapped)
+      type,
+      store,
+      wrapped
     });
   });
 
   if (!people.length) {
     people.push({ id: newId(), name: "Unassigned", budget: 0 });
-    summary.createdFallback = true;
+    createdFallback = true;
   }
+
+  const count = (action) =>
+    issues.filter((issue) => issue.action === action).length;
+
+  const summary = {
+    issues,
+    skipped: count("skipped"),
+    repaired: count("repaired"),
+    assigned: count("assigned"),
+    duplicateNames,
+    createdFallback
+  };
 
   const changed =
     !wasCurrent ||
-    summary.droppedPeople > 0 ||
-    summary.droppedPurchases > 0 ||
+    summary.skipped > 0 ||
     summary.repaired > 0 ||
-    summary.orphaned > 0 ||
-    summary.createdFallback;
+    summary.assigned > 0 ||
+    createdFallback;
 
   return {
     ok: true,
@@ -334,40 +613,46 @@ function loadInitialState() {
 }
 
 function describeMigration(result) {
-  const s = result.summary;
-
-  const lines = [
+  return [
     "Your data was updated to the new format. The original is kept in browser storage under keys starting with " +
-      `"${RECOVERY_PREFIX}".`
-  ];
+      `"${RECOVERY_PREFIX}".`,
+    ...describeSummary(result.summary)
+  ].join("\n");
+}
 
-  if (s.droppedPeople) {
-    lines.push(`${s.droppedPeople} recipient(s) with no name were skipped.`);
+
+// Plain-language lines for skipped, repaired, and reassigned records.
+// Lists record numbers and reasons only, never record contents.
+function describeSummary(summary) {
+  const lines = [];
+
+  if (summary.skipped) {
+    lines.push(`${summary.skipped} record(s) skipped and not saved.`);
   }
 
-  if (s.droppedPurchases) {
+  if (summary.assigned) {
+    lines.push(`${summary.assigned} purchase(s) assigned to Unassigned.`);
+  }
+
+  if (summary.repaired) {
+    lines.push(`${summary.repaired} record(s) repaired.`);
+  }
+
+  if (summary.duplicateNames) {
     lines.push(
-      `${s.droppedPurchases} purchase(s) with no item or valid price were skipped.`
+      `${summary.duplicateNames} recipient name(s) appear more than once. Purchases use the first recipient with that name.`
     );
   }
 
-  if (s.orphaned) {
-    lines.push(
-      `${s.orphaned} purchase(s) with an unknown recipient were moved to Unassigned.`
-    );
+  summary.issues.slice(0, 5).forEach((issue) => {
+    lines.push(`- ${issue.kind} ${issue.number}: ${issue.reason}`);
+  });
+
+  if (summary.issues.length > 5) {
+    lines.push(`...and ${summary.issues.length - 5} more.`);
   }
 
-  if (s.duplicateNames) {
-    lines.push(
-      `${s.duplicateNames} recipient name(s) appear more than once. Purchases use the first recipient with that name.`
-    );
-  }
-
-  if (s.repaired) {
-    lines.push(`${s.repaired} value(s) repaired (missing or duplicate IDs, or invalid budgets).`);
-  }
-
-  return lines.join("\n");
+  return lines;
 }
 
 
@@ -810,193 +1095,222 @@ $("#importBtn").onclick = () => {
 
 
 $("#fileInput").onchange = async (event) => {
-  const file = event.target.files[0];
+  const input = event.target;
+  const file = input.files[0];
 
   if (!file) return;
 
-  $("#importDialog").showModal();
-
-  $("#importStatus").textContent =
-    `Reading ${file.name}…`;
-
   pendingImport = [];
 
+  $("#confirmImport").disabled = true;
+
+  $("#importPreview").innerHTML = "";
+
+  setImportStatus([`Reading ${file.name}…`]);
+
+  $("#importDialog").showModal();
+
   try {
-    let rows;
-
-    if (file.name.toLowerCase().endsWith(".csv")) {
-      rows = parseCSV(await file.text());
-    } else {
-      if (!window.XLSX) {
-        throw new Error(
-          "Excel reader could not load. Connect to the internet once, refresh, and try again."
-        );
-      }
-
-      const data = await file.arrayBuffer();
-
-      const workbook = XLSX.read(data, {
-        type: "array",
-        cellDates: true
-      });
-
-      rows = XLSX.utils.sheet_to_json(
-        workbook.Sheets[workbook.SheetNames[0]],
-        {
-          defval: "",
-          raw: false
-        }
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      throw new ImportError(
+        `This file is larger than ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MB. Split it into smaller files.`
       );
     }
 
-    pendingImport = rows.map(normalizeRow);
+    const rows = await readSpreadsheetRows(file);
+
+    pendingImport = usableSpreadsheetRows(rows).map(normalizeRow);
 
     showImportPreview();
   } catch (error) {
-    $("#importStatus").textContent =
-      `Could not read file: ${error.message}`;
+    setImportStatus([
+      error instanceof ImportError
+        ? error.message
+        : "The file could not be read. Check that it is a CSV, XLS, or XLSX file."
+    ]);
 
     $("#confirmImport").disabled = true;
+  } finally {
+    // Lets the same file be selected again after a failure or a cancel.
+    input.value = "";
   }
-
-  event.target.value = "";
 };
 
 
-function keyMap(object) {
-  const result = {};
+// Reads CSV text or the first sheet of an Excel workbook. Values stay typed
+// (numbers, text) so prices and Excel dates can be validated exactly.
+async function readSpreadsheetRows(file) {
+  if (file.name.toLowerCase().endsWith(".csv")) {
+    return parseCSV(await file.text());
+  }
 
-  Object.keys(object).forEach((key) => {
-    const normalizedKey = key
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
+  if (!window.XLSX) {
+    throw new ImportError(
+      "The Excel reader could not load. Connect to the internet and refresh to import XLS or XLSX files. CSV import works without it."
+    );
+  }
 
-    result[normalizedKey] = object[key];
+  const workbook = XLSX.read(await file.arrayBuffer(), {
+    type: "array",
+    cellDates: false
   });
 
-  return result;
+  const sheetName = workbook.SheetNames[0];
+
+  if (!sheetName) {
+    throw new ImportError("The workbook has no sheets.");
+  }
+
+  return XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+    defval: "",
+    raw: true
+  });
 }
 
 
-function normalizeRow(row) {
-  const normalized = keyMap(row);
+// Columns the import needs. Any one alias in each group is enough.
+const REQUIRED_COLUMNS = [
+  { label: "Date bought", aliases: ["datebought", "date", "purchasedate"] },
+  { label: "Item", aliases: ["item", "gift", "description"] },
+  { label: "Price", aliases: ["price", "cost", "amount"] },
+  { label: "Child Name", aliases: ["childname", "child", "person", "recipient"] },
+  { label: "Gift or Stocking", aliases: ["giftorstocking", "type", "category"] }
+];
 
-  const date = parseDate(
-    normalized.datebought ??
-      normalized.date ??
-      normalized.purchasedate
+// Drops blank rows, then rejects files with no data, too many rows, or missing columns.
+function usableSpreadsheetRows(rows) {
+  const dataRows = rows.filter(
+    (row) => !Object.values(row).every((value) => isBlank(value))
   );
 
-  const item = String(
-    normalized.item ??
-      normalized.gift ??
-      normalized.description ??
-      ""
-  ).trim();
+  if (!dataRows.length) {
+    throw new ImportError("The first sheet has no data rows.");
+  }
 
-  const rawPrice = String(
-    normalized.price ??
-      normalized.cost ??
-      normalized.amount ??
-      ""
-  ).replace(/[$,]/g, "");
+  if (dataRows.length > MAX_SPREADSHEET_ROWS) {
+    throw new ImportError(
+      `This file has ${dataRows.length} rows. The limit is ${MAX_SPREADSHEET_ROWS} rows per import. Split the file and import the parts separately.`
+    );
+  }
 
-  const price = Number(rawPrice);
+  const headers = new Set(Object.keys(dataRows[0]).map(normalizeKey));
 
-  let child = String(
-    normalized.childname ??
-      normalized.child ??
-      normalized.person ??
-      normalized.recipient ??
-      ""
-  ).trim();
+  const missing = REQUIRED_COLUMNS.filter(
+    (column) => !column.aliases.some((alias) => headers.has(alias))
+  ).map((column) => column.label);
 
-  let type = String(
-    normalized.giftorstocking ??
-      normalized.type ??
-      normalized.category ??
-      ""
-  ).trim();
+  if (missing.length) {
+    throw new ImportError(
+      `Missing required column(s): ${missing.join(", ")}. Check the header names listed above.`
+    );
+  }
+
+  return dataRows;
+}
 
 
-  // If a row accidentally contains Gift as both child and type,
-  // keep the purchase but assign it to Unassigned.
-  if (/^gift$/i.test(child) && /^gift$/i.test(type)) {
+function isBlank(value) {
+  return value === undefined || value === null || String(value).trim() === "";
+}
+
+
+function setImportStatus(lines) {
+  $("#importStatus").replaceChildren(
+    ...lines.map((line) => {
+      const paragraph = document.createElement("p");
+
+      paragraph.textContent = line;
+
+      return paragraph;
+    })
+  );
+}
+
+
+
+function normalizeKey(key) {
+  return String(key)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+
+// Validates one spreadsheet row. Each row stands alone: a bad row never
+// affects the others and never creates a recipient.
+function normalizeRow(row) {
+  // Prototype-free object, so header names cannot reach Object.prototype.
+  const fields = Object.create(null);
+
+  Object.keys(row).forEach((key) => {
+    fields[normalizeKey(key)] = row[key];
+  });
+
+  const pick = (...aliases) => {
+    const alias = aliases.find((name) => fields[name] !== undefined);
+
+    return alias === undefined ? undefined : fields[alias];
+  };
+
+  const reasons = [];
+
+  const dateValue = pick("datebought", "date", "purchasedate");
+  const date = parseCalendarDate(dateValue);
+
+  if (!date) {
+    reasons.push(isBlank(dateValue) ? "Missing date" : "Invalid date");
+  }
+
+  const item = cleanText(pick("item", "gift", "description"));
+
+  if (!item) {
+    reasons.push("Missing item");
+  }
+
+  const price = parsePrice(pick("price", "cost", "amount"));
+
+  if (price.error) {
+    reasons.push(price.error);
+  }
+
+  let child = cleanText(pick("childname", "child", "person", "recipient"));
+
+  if (!child) {
+    reasons.push("Missing recipient");
+  }
+
+  const typeValue = pick("giftorstocking", "type", "category");
+  const type = normalizeType(typeValue);
+
+  // Legacy rule: a row with "Gift" as both recipient and type goes to Unassigned.
+  if (/^gift$/i.test(child) && /^gift$/i.test(cleanText(typeValue))) {
     child = "Unassigned";
   }
 
-  if (/stock/i.test(type)) {
-    type = "Stocking";
-  } else if (/gift/i.test(type)) {
-    type = "Gift";
+  if (!type) {
+    reasons.push(
+      isBlank(typeValue) ? "Missing Gift/Stocking type" : "Invalid Gift/Stocking type"
+    );
   }
 
-
-  const valid =
-    Boolean(date) &&
-    Boolean(item) &&
-    Number.isFinite(price) &&
-    price >= 0 &&
-    Boolean(child) &&
-    ["Gift", "Stocking"].includes(type);
-
-
   return {
-    id: crypto.randomUUID(),
+    id: newId(),
 
-    date,
+    valid: reasons.length === 0,
+    reasons,
+
+    dateText: isBlank(dateValue) ? "" : String(dateValue).trim(),
+    date: date ?? "",
     item,
-    price,
+    price: price.value ?? null,
     child,
-    type,
+    type: type ?? "",
 
-    store: String(
-      normalized.store ?? ""
-    ).trim(),
+    store: cleanText(pick("store")),
 
-    wrapped: false,
-
-    valid
+    wrapped: false
   };
 }
 
-
-// ============================================================
-// Date parsing
-// ============================================================
-
-function parseDate(value) {
-  if (value instanceof Date && !isNaN(value)) {
-    return value.toISOString().slice(0, 10);
-  }
-
-  const string = String(value ?? "").trim();
-
-  let match = string.match(
-    /^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/
-  );
-
-  if (match) {
-    return `${match[3]}-${match[1].padStart(
-      2,
-      "0"
-    )}-${match[2].padStart(2, "0")}`;
-  }
-
-
-  match = string.match(
-    /^(\d{4})-(\d{1,2})-(\d{1,2})/
-  );
-
-  if (match) {
-    return `${match[1]}-${match[2].padStart(
-      2,
-      "0"
-    )}-${match[3].padStart(2, "0")}`;
-  }
-
-  return "";
-}
 
 
 // ============================================================
@@ -1042,6 +1356,10 @@ function parseCSV(text) {
   }
 
 
+  if (!lines.length) {
+    return [];
+  }
+
   const headers = parseLine(lines.shift());
 
   return lines.map((line) => {
@@ -1062,24 +1380,42 @@ function parseCSV(text) {
 // ============================================================
 
 function showImportPreview() {
-  const validCount = pendingImport.filter(
-    (row) => row.valid
-  ).length;
+  const rows = pendingImport;
 
-  const invalidCount =
-    pendingImport.length - validCount;
+  const validRows = rows.filter((row) => row.valid);
 
+  const invalidCount = rows.length - validRows.length;
 
-  $("#importStatus").textContent =
-    `${validCount} valid row${validCount === 1 ? "" : "s"} found` +
-    `${
-      invalidCount
-        ? `; ${invalidCount} row${
-            invalidCount === 1 ? "" : "s"
-          } need correction and will be skipped`
-        : ""
-    }. Existing rows are kept.`;
+  // Recipients that the import would create, listed once each.
+  const knownNames = new Set(
+    state.people.map((person) => person.name.toLowerCase())
+  );
 
+  const newRecipients = [];
+
+  validRows.forEach((row) => {
+    const key = row.child.toLowerCase();
+
+    if (!knownNames.has(key)) {
+      knownNames.add(key);
+      newRecipients.push(row.child);
+    }
+  });
+
+  const lines = [
+    `${validRows.length} valid row(s) will be imported. ${invalidCount} row(s) will be skipped and are marked in the Problem column.`,
+    newRecipients.length
+      ? `${newRecipients.length} new recipient(s) will be created with a ${money(IMPORTED_RECIPIENT_BUDGET)} budget: ${newRecipients.join(", ")}.`
+      : "No new recipients will be created.",
+    "Existing purchases will remain.",
+    "Importing the same spreadsheet again adds its rows again and may create duplicate purchases. Duplicate detection is not available yet."
+  ];
+
+  if (rows.length > 100) {
+    lines.push(`Showing the first 100 of ${rows.length} rows.`);
+  }
+
+  setImportStatus(lines);
 
   $("#importPreview").innerHTML = `
     <table>
@@ -1089,34 +1425,31 @@ function showImportPreview() {
           <th>Date</th>
           <th>Item</th>
           <th>Price</th>
-          <th>Child</th>
+          <th>Recipient</th>
           <th>Type</th>
+          <th>Problem</th>
         </tr>
       </thead>
 
       <tbody>
 
-        ${pendingImport
+        ${rows
           .slice(0, 100)
           .map(
             (row) => `
               <tr class="${row.valid ? "" : "bad"}">
 
-                <td>${esc(row.date || "Missing")}</td>
+                <td>${esc(row.valid ? formatDate(row.date) : row.dateText || "Missing")}</td>
 
                 <td>${esc(row.item || "Missing")}</td>
 
-                <td>
-                  ${
-                    Number.isFinite(row.price)
-                      ? money(row.price)
-                      : "Invalid"
-                  }
-                </td>
+                <td>${row.price === null ? "" : esc(money(row.price))}</td>
 
                 <td>${esc(row.child || "Missing")}</td>
 
                 <td>${esc(row.type || "Missing")}</td>
+
+                <td>${esc(row.reasons.join(", "))}</td>
 
               </tr>
             `
@@ -1128,16 +1461,18 @@ function showImportPreview() {
     </table>
   `;
 
-  $("#confirmImport").disabled = !validCount;
+  $("#confirmImport").disabled = !validRows.length;
 }
 
 
-// Returns the recipient with this name (ignoring case), or adds one.
 
-function findOrAddRecipient(name) {
-  const wanted = name.trim().toLowerCase();
+// Returns the recipient with this name (ignoring case) from the list, or adds one.
+// The existing spelling is kept, so "emma" links to "Emma".
 
-  const existing = state.people.find(
+function findOrAddRecipient(people, name) {
+  const wanted = name.toLowerCase();
+
+  const existing = people.find(
     (person) => person.name.toLowerCase() === wanted
   );
 
@@ -1145,31 +1480,52 @@ function findOrAddRecipient(name) {
     return existing;
   }
 
-  const person = { id: newId(), name: name.trim(), budget: 300 };
+  const person = {
+    id: newId(),
+    name,
+    budget: IMPORTED_RECIPIENT_BUDGET
+  };
 
-  state.people.push(person);
+  people.push(person);
 
   return person;
 }
 
 
 $("#confirmImport").onclick = () => {
-  const validRows = pendingImport
-    .filter((row) => row.valid)
-    .map(({ valid, child, ...row }) => ({
+  const validRows = pendingImport.filter((row) => row.valid);
+
+  if (!validRows.length) {
+    return;
+  }
+
+  // Build the new state on a copy. Nothing changes unless the save succeeds.
+  const next = JSON.parse(JSON.stringify(state));
+
+  const purchases = validRows.map(
+    ({ valid, reasons, dateText, child, ...row }) => ({
       ...row,
-      recipientId: findOrAddRecipient(child).id
-    }));
+      recipientId: findOrAddRecipient(next.people, child).id
+    })
+  );
 
+  next.purchases.push(...purchases);
 
-  state.purchases.push(...validRows);
+  if (!writeStoredState(next)) {
+    alert("The rows could not be saved to this browser. Nothing was imported.");
+    return;
+  }
 
-  save();
+  state = next;
+  pendingImport = [];
+
+  render();
 
   $("#importDialog").close();
 
-  toast(`${validRows.length} rows imported`);
+  toast(`${purchases.length} row(s) imported`);
 };
+
 
 
 // ============================================================
@@ -1321,96 +1677,130 @@ $("#importBackupBtn").onclick = () => {
 
 
 $("#backupFileInput").addEventListener("change", async (event) => {
-
-  const file = event.target.files[0];
+  const input = event.target;
+  const file = input.files[0];
 
   if (!file) {
     return;
   }
 
   try {
-
-    const text = await file.text();
-
-    const backup = JSON.parse(text);
-
-
-    // Migrate V2 or current backups. Anything unreadable is rejected.
-
-    const migrated = migrateState(backup);
-
-    if (!migrated.ok) {
-      throw new Error(
-        "This does not appear to be a valid Gift Tracker backup."
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      throw new ImportError(
+        `This backup is larger than ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MB and cannot be imported.`
       );
     }
 
+    let backup;
 
-    const shouldImport = confirm(
-      `Import this backup?\n\n` +
-      `Children: ${migrated.state.people.length}\n` +
-      `Purchases: ${migrated.state.purchases.length}\n\n` +
-      `This will replace the information currently stored on this device.`
-    );
+    try {
+      backup = JSON.parse(await file.text());
+    } catch (error) {
+      throw new ImportError(
+        "This file is not valid JSON, so it is not a Gift Tracker backup."
+      );
+    }
 
+    // Validation and migration run before anything is shown or changed.
+    const result = migrateState(backup);
 
-    if (!shouldImport) {
-      event.target.value = "";
+    if (!result.ok) {
+      throw new ImportError(
+        `This is not a valid Gift Tracker backup: ${result.reason}.`
+      );
+    }
+
+    // Nothing has changed yet. The user must confirm the summary.
+    if (!confirm(backupSummaryText(result))) {
       return;
     }
 
-
-    // Keep a recovery copy of the data being replaced
-
     const current = localStorage.getItem(KEY);
 
-    if (current !== null) {
-      preserveRawValue(current, "before-backup-import");
-    }
-
-
-    // Replace current data with the migrated backup
-
-    state = migrated.state;
-
-    if (!writeStoredState(state)) {
-      alert(
-        "The backup was loaded, but this browser could not save it. " +
-        "Export a backup before closing the app."
+    if (current !== null && !preserveRawValue(current, "before-backup-import")) {
+      throw new ImportError(
+        "A recovery copy of the current data could not be saved, so the import was cancelled. Nothing was changed."
       );
     }
 
+    const previous = state;
 
-    // Refresh the app
+    state = result.state;
+
+    if (!writeStoredState(state)) {
+      state = previous;
+
+      throw new ImportError(
+        "The backup could not be saved in this browser, so nothing was changed. Free up browser storage and try again."
+      );
+    }
 
     render();
 
-
-    // Close settings
-
     $("#settingsDialog").close();
 
-
     toast(
-      `${state.purchases.length} purchases restored`
+      `Backup imported: ${state.people.length} recipients, ${state.purchases.length} purchases.`
     );
 
-
+    if (result.summary.issues.length) {
+      alert(
+        "Backup imported with notes:\n\n" +
+          describeSummary(result.summary).join("\n")
+      );
+    }
   } catch (error) {
-
     alert(
-      "The backup could not be imported.\n\n" +
-      error.message
+      error instanceof ImportError
+        ? error.message
+        : "The backup could not be read. Check that the file is a Gift Tracker JSON backup."
     );
+  } finally {
+    // Lets the same file be selected again after a cancel or failure.
+    input.value = "";
+  }
+});
 
+
+// Text for the confirmation dialog. Lists counts and record numbers only, never record contents.
+function backupSummaryText(result) {
+  const summary = result.summary;
+
+  const lines = [
+    "Import this backup?",
+    "",
+    result.wasCurrent
+      ? "Schema version: 3 (current format)"
+      : "Schema version: 2 (older format, will be converted to version 3)",
+    `Recipients: ${result.state.people.length}`,
+    `Purchases: ${result.state.purchases.length}`,
+    `Repaired records: ${summary.repaired}`,
+    `Skipped records: ${summary.skipped}`,
+    `Purchases assigned to Unassigned: ${summary.assigned}`
+  ];
+
+  const details = summary.issues.slice(0, 5);
+
+  if (details.length) {
+    lines.push("", "Details:");
+
+    details.forEach((issue) => {
+      lines.push(`- ${issue.kind} ${issue.number}: ${issue.reason}`);
+    });
+
+    if (summary.issues.length > 5) {
+      lines.push(`...and ${summary.issues.length - 5} more.`);
+    }
   }
 
+  lines.push(
+    "",
+    "This will replace the information currently stored on this device. A copy of the current data is kept first."
+  );
 
-  // Allow the same backup file to be selected again later
+  return lines.join("\n");
+}
 
-  event.target.value = "";
-
-});
 
 
 // ------------------------------------------------------------

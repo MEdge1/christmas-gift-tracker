@@ -24,21 +24,60 @@ The app is served by GitHub Pages from the repository root. All asset paths are 
 
 ## Spreadsheet import
 
-The first worksheet should contain these headers. Capitalization and spacing do not matter:
+The first worksheet needs these columns. Capitalization and spacing do not matter, and the aliases in parentheses are also accepted:
 
-- Date bought
-- Item
-- Price
-- Child Name
-- Gift or Stocking
+- Date bought (Date, Purchase date)
+- Item (Gift, Description)
+- Price (Cost, Amount)
+- Child Name (Child, Person, Recipient)
+- Gift or Stocking (Type, Category)
 - Store (optional)
 
-Accepted file types: CSV, XLS, and XLSX.
+Accepted file types: CSV, XLS, and XLSX. CSV import works without a network connection. Excel import loads SheetJS 0.20.3 from `cdn.sheetjs.com`, so it needs internet access.
 
-- CSV import works without any network connection.
-- Excel import uses SheetJS 0.20.3 from `cdn.sheetjs.com`, so it needs internet access to load the library.
+**Limits:** 5 MB per file and 2,000 data rows per import. Blank rows are ignored. A file over either limit is rejected, so split it and import the parts.
 
-Rows missing a valid date, item, price, recipient, or Gift/Stocking type are skipped and reported. Importing the same file twice adds its rows twice; duplicate detection is not supported yet.
+**Required columns:** if a required column is missing, the whole file is rejected and the missing column names are shown.
+
+**Row rules.** Each row is checked on its own. A row is imported only if all of these hold:
+
+- **Date:** a real calendar date in one of the formats below. Impossible dates such as February 30 or month 13 are rejected. Dates are never shifted by timezone.
+- **Item:** not blank.
+- **Price:** present, finite, and not negative. See the price formats below.
+- **Recipient:** not blank. Matching ignores capitalization, and the existing recipient's spelling is kept. An unknown recipient is created with a $0 budget.
+- **Type:** Gift or Stocking. Gifts and Stockings are also accepted, in any capitalization.
+
+Rows that fail are skipped, and the preview shows the reason in a Problem column. Invalid rows never create recipients.
+
+**Date formats:** `2026-11-20`, `2026-1-5`, `11/20/2026`, `11-20-2026`, `11/20/26` (read as 2026), and Excel date cells.
+
+**Price formats:** `12`, `12.50`, `$12.50`, `1,234.50`, `0`, `$0.00`. Rejected: blank or whitespace-only prices, negative prices (including `-0`), and non-numeric text.
+
+**Legacy rule:** a row whose Child Name and Gift or Stocking are both "Gift" is assigned to Unassigned.
+
+**Duplicates:** importing the same spreadsheet again adds its rows again, creating duplicate purchases. Duplicate detection is not implemented. The preview warns about this before you confirm.
+
+## Backup import
+
+Choosing a backup file validates it before anything changes. The confirmation shows:
+
+- the schema version (V2 backups are converted to V3);
+- recipient and purchase counts;
+- how many records were repaired, skipped, and assigned to Unassigned, with the first few record numbers and reasons.
+
+Cancelling leaves the data unchanged. After you confirm, the current data is copied to a recovery key, the backup is saved, and the saved value is read back to confirm it was stored.
+
+**Backup rules:**
+
+- Root must be a JSON object with `people` and `purchases` arrays. `schemaVersion`, when present, must be 3.
+- Recipient names must not be blank. Budgets must be non-negative numbers; an invalid budget is set to $0 and reported.
+- IDs that are missing, invalid, or duplicated get new IDs. The first record keeps an ID that appears more than once.
+- Purchases are skipped if the item is blank, the price is invalid, the date is not a real calendar date, or the type is not Gift or Stocking.
+- Stores that are objects or arrays are cleared and reported. Numbers and booleans are converted to text. `wrapped` accepts true, false, "true", "false", 1, and 0.
+- A purchase whose recipient is unknown goes to Unassigned.
+- Limits: 5 MB per file and 10,000 purchases.
+
+Records that are skipped are not saved, and their raw values remain in the recovery copy.
 
 ## Data format
 

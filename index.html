@@ -58,7 +58,7 @@
       type="button"
       aria-label="Settings"
     >
-      ⚙️
+      <span aria-hidden="true">⚙️</span>
     </button>
   </header>
 
@@ -89,24 +89,27 @@
         class="chip active"
         type="button"
         data-filter="all"
+        aria-pressed="true"
       >
-        🎁 <span id="allCount">0</span> All
+        <span aria-hidden="true">🎁</span> <span id="allCount">0</span> All
       </button>
 
       <button
         class="chip"
         type="button"
         data-filter="Stocking"
+        aria-pressed="false"
       >
-        🧦 <span id="stockCount">0</span> Stocking
+        <span aria-hidden="true">🧦</span> <span id="stockCount">0</span> Stocking
       </button>
 
       <button
         class="chip"
         type="button"
         data-filter="Gift"
+        aria-pressed="false"
       >
-        🎄 <span id="giftCount">0</span> Gifts
+        <span aria-hidden="true">🎄</span> <span id="giftCount">0</span> Gifts
       </button>
 
     </section>
@@ -155,7 +158,8 @@
       <input
         id="search"
         type="search"
-        placeholder="⌕ Search items or children"
+        aria-label="Search purchases by item, recipient, or store"
+        placeholder="Search items or children"
       >
 
       <div id="purchaseList"></div>
@@ -170,7 +174,7 @@
     class="fab"
     type="button"
   >
-    ＋ Add purchase
+    <span aria-hidden="true">＋</span> Add purchase
   </button>
 
 
@@ -186,7 +190,7 @@
        PURCHASE DIALOG
        ====================================================== -->
 
-  <dialog id="purchaseDialog">
+  <dialog id="purchaseDialog" aria-labelledby="formTitle">
 
     <form id="purchaseForm">
 
@@ -332,13 +336,13 @@
        IMPORT DIALOG
        ====================================================== -->
 
-  <dialog id="importDialog">
+  <dialog id="importDialog" aria-labelledby="importTitle">
 
     <form method="dialog">
 
       <div class="dialog-head">
 
-        <h2>Import spreadsheet</h2>
+        <h2 id="importTitle">Import spreadsheet</h2>
 
         <button
           type="button"
@@ -366,12 +370,17 @@
       <div
         id="importStatus"
         class="notice"
+        role="status"
+        aria-live="polite"
       ></div>
 
 
       <div
         id="importPreview"
         class="preview"
+        role="region"
+        aria-label="Import preview"
+        tabindex="0"
       ></div>
 
 
@@ -404,7 +413,7 @@
        PEOPLE DIALOG
        ====================================================== -->
 
-  <dialog id="peopleDialog">
+  <dialog id="peopleDialog" aria-labelledby="peopleTitle">
 
     <form
       method="dialog"
@@ -413,7 +422,7 @@
 
       <div class="dialog-head">
 
-        <h2>Manage children</h2>
+        <h2 id="peopleTitle">Manage children</h2>
 
         <button
           type="button"
@@ -464,13 +473,13 @@
        SETTINGS DIALOG
        ====================================================== -->
 
-  <dialog id="settingsDialog">
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
 
   <form method="dialog">
 
     <div class="dialog-head">
 
-      <h2>Settings &amp; backup</h2>
+      <h2 id="settingsTitle">Settings &amp; backup</h2>
 
       <button
         type="button"
@@ -558,6 +567,14 @@
     </div>
 
   </template>
+
+
+  <p
+    id="announcer"
+    class="visually-hidden"
+    role="status"
+    aria-live="polite"
+  ></p>
 
 
   <script src="app.js"></script>

@@ -784,18 +784,25 @@ function render() {
         ? Math.min(100, (spent / person.budget) * 100)
         : 0;
 
+      // Overspending is stated in words, not only by the colour of the bar.
+      const over = person.budget > 0 && spent > person.budget;
+
       const footer = person.budget
-        ? `${money(Math.max(0, person.budget - spent))} left of ${money(
-            person.budget
-          )}`
+        ? over
+          ? `Over budget by ${money(spent - person.budget)} of ${money(person.budget)}`
+          : `${money(person.budget - spent)} left of ${money(person.budget)}`
         : `${personPurchases.length} items`;
+
+      const progressAttributes = person.budget
+        ? `role="progressbar" aria-label="Budget used for ${esc(person.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-valuetext="${esc(footer)}"`
+        : "";
 
       return `
         <article class="person-card">
-          <b>${esc(person.name)}</b>
+          <h3 class="person-name">${esc(person.name)}</h3>
           <span class="spent">${money(spent)}</span>
 
-          <div class="progress">
+          <div class="progress" ${progressAttributes}>
             <i style="width:${percent}%"></i>
           </div>
 
@@ -815,7 +822,7 @@ function render() {
   if (!sortedPurchases.length) {
     $("#purchaseList").innerHTML = `
       <div class="empty">
-        🎄
+        <span aria-hidden="true">🎄</span>
         <br>
         <b>No matching purchases</b>
         <br>
@@ -857,11 +864,11 @@ function render() {
             </div>
 
             <div class="purchase-actions">
-              <button type="button" data-action="edit" data-id="${esc(purchase.id)}">
+              <button type="button" data-action="edit" data-id="${esc(purchase.id)}" aria-label="Edit ${esc(purchase.item)}">
                 Edit
               </button>
 
-              <button type="button" data-action="delete" data-id="${esc(purchase.id)}">
+              <button type="button" data-action="delete" data-id="${esc(purchase.id)}" aria-label="Delete ${esc(purchase.item)}">
                 Delete
               </button>
             </div>
@@ -901,6 +908,70 @@ function updateChildSelect() {
 
 
 // ============================================================
+// Dialog focus
+// ============================================================
+
+// Each dialog returns focus to the control that opened it. If that control was
+// re-rendered (for example, a purchase's Edit button after Save), the matching
+// button is found again. Otherwise the dialog's fallback control is used.
+const dialogOpeners = new Map();
+
+const DIALOG_FALLBACK_FOCUS = {
+  purchaseDialog: "#addBtn",
+  peopleDialog: "#manageBtn",
+  settingsDialog: "#settingsBtn",
+  importDialog: "#importBtn"
+};
+
+function openDialog(dialog, opener, focusTarget) {
+  dialogOpeners.set(dialog.id, opener);
+
+  dialog.showModal();
+
+  if (focusTarget) {
+    focusTarget.focus();
+  }
+}
+
+function focusTargetFor(opener) {
+  if (!opener) {
+    return null;
+  }
+
+  if (opener.isConnected) {
+    return opener;
+  }
+
+  if (opener.dataset.action) {
+    return document.querySelector(
+      `[data-action="${opener.dataset.action}"][data-id="${CSS.escape(opener.dataset.id)}"]`
+    );
+  }
+
+  return null;
+}
+
+document.querySelectorAll("dialog").forEach((dialog) => {
+  dialog.addEventListener("close", () => {
+    const opener = dialogOpeners.get(dialog.id);
+
+    dialogOpeners.delete(dialog.id);
+
+    // The close event is asynchronous. If another dialog has opened since then, leave its focus alone.
+    if (document.querySelector("dialog[open]")) {
+      return;
+    }
+
+    const target = focusTargetFor(opener) || $(DIALOG_FALLBACK_FOCUS[dialog.id]);
+
+    if (target) {
+      target.focus();
+    }
+  });
+});
+
+
+// ============================================================
 // Add / edit / cancel / save purchases
 // ============================================================
 
@@ -918,7 +989,7 @@ function openAdd() {
 
   updateChildSelect();
 
-  $("#purchaseDialog").showModal();
+  openDialog($("#purchaseDialog"), $("#addBtn"), $("#item"));
 }
 
 
@@ -949,7 +1020,7 @@ $("#purchaseList").addEventListener("click", (event) => {
   }
 
   if (button.dataset.action === "edit") {
-    editPurchase(button.dataset.id);
+    editPurchase(button.dataset.id, button);
   } else if (button.dataset.action === "delete") {
     deletePurchase(button.dataset.id);
   }
@@ -958,7 +1029,7 @@ $("#purchaseList").addEventListener("click", (event) => {
 
 // Edit an existing purchase
 
-window.editPurchase = (id) => {
+window.editPurchase = (id, opener = null) => {
 
   const purchase =
     state.purchases.find(
@@ -1009,7 +1080,7 @@ window.editPurchase = (id) => {
     Boolean(purchase.wrapped);
 
 
-  $("#purchaseDialog").showModal();
+  openDialog($("#purchaseDialog"), opener, $("#item"));
 };
 
 
@@ -1077,9 +1148,11 @@ document.querySelectorAll(".chip").forEach((button) => {
   button.onclick = () => {
     document.querySelectorAll(".chip").forEach((chip) => {
       chip.classList.remove("active");
+      chip.setAttribute("aria-pressed", "false");
     });
 
     button.classList.add("active");
+    button.setAttribute("aria-pressed", "true");
 
     filter = button.dataset.filter;
 
@@ -1111,7 +1184,7 @@ $("#fileInput").onchange = async (event) => {
 
   setImportStatus([`Reading ${file.name}…`]);
 
-  $("#importDialog").showModal();
+  openDialog($("#importDialog"), $("#importBtn"), null);
 
   try {
     if (file.size > MAX_IMPORT_FILE_BYTES) {
@@ -1559,6 +1632,12 @@ function addPersonRow(name = "", budget = 300, id = "") {
   row.querySelector(".person-budget").value =
     budget;
 
+  const label = name || "new child";
+
+  row.querySelector(".remove-person").setAttribute("aria-label", `Remove ${label}`);
+
+  row.querySelector(".person-budget").setAttribute("aria-label", `Budget for ${label}`);
+
   row.querySelector(".remove-person").onclick = (event) => {
     event.target
       .closest(".person-row")
@@ -1572,7 +1651,11 @@ function addPersonRow(name = "", budget = 300, id = "") {
 $("#manageBtn").onclick = () => {
   renderPeopleEditor();
 
-  $("#peopleDialog").showModal();
+  openDialog(
+    $("#peopleDialog"),
+    $("#manageBtn"),
+    $("#peopleEditor .person-name") || $("#addPerson")
+  );
 };
 
 
@@ -1640,7 +1723,7 @@ $("#peopleForm").onsubmit = (event) => {
 // ============================================================
 
 $("#settingsBtn").onclick = () => {
-  $("#settingsDialog").showModal();
+  openDialog($("#settingsDialog"), $("#settingsBtn"), $("#exportBtn"));
 };
 
 
@@ -1840,7 +1923,12 @@ function toast(message) {
 
   notification.className = "toast";
 
+  notification.setAttribute("aria-hidden", "true");
+
   notification.textContent = message;
+
+  // The visible toast is hidden from assistive technology. This live region announces it.
+  $("#announcer").textContent = message;
 
   document.body.append(notification);
 

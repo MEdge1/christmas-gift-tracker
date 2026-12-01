@@ -246,13 +246,15 @@ This checks that an installed app gets a new release.
 
 ## 27. iPhone viewport
 
-Use Safari on an iPhone, or Chrome device emulation at 390 × 844.
+Use Safari on an iPhone, or Chrome device emulation (DevTools, Toggle device toolbar). Check each size: **320 × 568**, **375 × 667**, **390 × 844**, **430 × 932**, and one landscape size such as **844 × 390**.
 
-- [ ] The header, summary, filters, and list fit the screen without sideways scrolling.
-- [ ] The **Add purchase** button does not cover the last purchase in the list.
-- [ ] The Add purchase dialog fits the screen and scrolls to reach **Save**.
-- [ ] The Manage and Settings dialogs fit the screen and scroll.
-- [ ] Text is readable, and buttons are easy to tap.
+- [ ] At each size, the header, summary, filters, and list fit without sideways scrolling.
+- [ ] The **Add purchase** button does not cover the last purchase in the list (scroll to the bottom to check).
+- [ ] The Add purchase dialog, the Manage dialog, and the Settings dialog fit the screen. Scroll inside each one to reach **Save**, **Cancel**, and the close (✕) button.
+- [ ] A long item name (for example, 80 characters with no spaces) wraps inside its card.
+- [ ] The import preview scrolls sideways inside its own box, and the page itself does not scroll sideways.
+- [ ] Open a dialog and tap into a text field. The field stays visible above the on-screen keyboard.
+- [ ] Text is readable, and buttons are easy to tap (about 44 × 44 points).
 
 ## 28. iPhone Add to Home Screen
 
@@ -267,14 +269,18 @@ Use Safari on an iPhone, or Chrome device emulation at 390 × 844.
 
 ## 30. Keyboard and focus accessibility
 
-Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape).
+Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape). Automated browser tools may not deliver Escape to a native dialog, so check Escape by hand.
 
-- [ ] Tab reaches every button, field, and filter in a logical order.
+- [ ] Tab reaches every button, field, and filter in a logical order: Settings, filters, Manage, Import Excel, search, then the purchase list.
 - [ ] Each focused element shows a visible focus outline.
-- [ ] Opening a dialog moves focus into it. Escape closes it.
-- [ ] After a dialog closes, focus returns to the button that opened it.
-- [ ] Every field has a visible label. Screen-reader users hear the label, not only the placeholder.
-- [ ] Text and background contrast look readable in both light and dark system modes.
+- [ ] Enter on **Add purchase** opens the dialog with focus in **Item**.
+- [ ] **Escape** closes an open dialog without saving, and focus returns to the control that opened it.
+- [ ] Space or Enter on the ✕ button, or on **Cancel**, closes the dialog without a required-field message, and focus returns to the opener.
+- [ ] Enter on **Save** with an empty Item shows the required-field message and keeps focus in the form.
+- [ ] After **Save** on an edited purchase, focus returns to that purchase's **Edit** button.
+- [ ] Tab from inside an open dialog stays inside the dialog.
+- [ ] Screen-reader check (optional): the Add purchase, Manage, and Settings dialogs are announced by their headings, and a saved purchase is announced once.
+- [ ] Contrast: muted grey text, the red Add purchase button, danger buttons, and the header text remain readable. At last check, muted text on white was about 4.9:1, white on the red button about 6.1:1, and the danger text on its pink background about 6.9:1.
 
 ## 31. Privacy check before release
 

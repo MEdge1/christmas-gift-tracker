@@ -1,0 +1,15 @@
+# Personal data: never commit backups, exports, or spreadsheets
+*backup*.json
+*export*.json
+localStorage*.json
+*.csv
+*.xls
+*.xlsx
+*.xlsm
+*.ods
+*.numbers
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+.vscode/

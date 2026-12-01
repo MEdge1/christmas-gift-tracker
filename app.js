@@ -1852,7 +1852,36 @@ function toast(message) {
 // ============================================================
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js");
+  // Only a page that started under a controller needs reloading. On a first visit
+  // the worker simply takes control, and the page is already the current version.
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
+  let reloadRequested = false;
+
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloadRequested) {
+      return;
+    }
+
+    reloadRequested = true;
+
+    reloadWhenIdle();
+  });
+
+  navigator.serviceWorker.register("sw.js").catch((error) => {
+    console.error("Offline support is unavailable:", error.message);
+  });
+}
+
+
+// Reloads once the new version is in control. Waits while a dialog is open so that
+// unsaved form input is not lost. Stored purchase data is not affected by a reload.
+function reloadWhenIdle() {
+  if (document.querySelector("dialog[open]")) {
+    setTimeout(reloadWhenIdle, 1000);
+  } else {
+    location.reload();
+  }
 }
 
 

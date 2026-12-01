@@ -20,7 +20,31 @@ Open http://localhost:8000
 
 ## Deployment
 
-The app is served by GitHub Pages from the repository root. All asset paths are relative, so the app works under a subpath such as `/christmas-gift-tracker/`.
+The app is served by GitHub Pages from the repository root. All asset paths are relative, so the app works under a subpath such as `/christmas-gift-tracker/`. The service worker's scope is the folder that contains `sw.js`.
+
+## Offline use and updates
+
+**Works offline,** after one online visit (that visit downloads the app files):
+
+- Opening the app, viewing and searching purchases, and the Gift and Stocking filters.
+- Adding, editing, and deleting purchases, and managing recipients.
+- JSON backup export and import, and CSV import.
+- All stored purchase data, which lives in the browser's localStorage.
+
+**Needs an internet connection:**
+
+- The first visit, which downloads the app files.
+- Excel (XLS and XLSX) import. The SheetJS library loads from `cdn.sheetjs.com`, and the app does not store it for offline use. Offline, the app shows "The Excel reader could not load" and CSV import still works. Browsers may keep the library in their own HTTP cache, but the app does not rely on that.
+
+**How updates arrive:** when online, the app requests `index.html` and its other files from the server first, so a deployed change is used on the next load. Offline copies are used only when the server cannot be reached. When a new version of the service worker takes control of an open app, the app reloads itself once. If a dialog is open, the reload waits until the dialog closes, so unsaved input is not lost.
+
+**Users who installed the app before this change** need one manual reload after this version is deployed. Later updates apply automatically.
+
+**If an old version appears:** close and reopen the app, or reload the page. You do not need to clear site data. Clearing site data erases the purchases stored in the browser, so export a backup first.
+
+**Updates never delete purchases or recipients.** Stored data is kept in localStorage. The service worker manages only its own cache storage, and it never reads or writes localStorage.
+
+**Developer note:** change `APP_VERSION` in `sw.js` (for example `"3"` to `"4"`) whenever any file listed in `APP_FILES` changes. Browsers install a new worker only when `sw.js` changes byte for byte, and the new version replaces the offline copies. When the new worker activates, it deletes the previous `christmas-gift-tracker-v*` cache and the legacy `gift-tracker-v2` cache. It leaves other caches alone. Keep the paths in `APP_FILES` relative so they work under the subpath. After a change, test the deployment under `/christmas-gift-tracker/`.
 
 ## Spreadsheet import
 

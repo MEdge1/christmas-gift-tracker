@@ -665,6 +665,9 @@ const startup = loadInitialState();
 
 let state = startup.state;
 
+// In-memory only: the open recipient detail view. Never written to localStorage.
+let detailState = null;
+
 let filter = "all";
 let pendingImport = [];
 
@@ -719,6 +722,28 @@ function recipientName(recipientId) {
   const person = state.people.find((item) => item.id === recipientId);
 
   return person ? person.name : "Unassigned";
+}
+
+
+// Totals for one recipient, derived only from the purchases passed in. Matches by
+// recipientId, never by name.
+function recipientSummary(purchases, recipientId) {
+  const mine = purchases.filter((purchase) => purchase.recipientId === recipientId);
+  const stocking = mine.filter((purchase) => purchase.type === "Stocking");
+  const gifts = mine.filter((purchase) => purchase.type === "Gift");
+
+  const sumPrices = (list) =>
+    // Rounded to cents so floating-point drift does not show up in totals.
+    Math.round(list.reduce((sum, purchase) => sum + Number(purchase.price), 0) * 100) / 100;
+
+  return {
+    total: sumPrices(mine),
+    count: mine.length,
+    stockingTotal: sumPrices(stocking),
+    stockingCount: stocking.length,
+    giftTotal: sumPrices(gifts),
+    giftCount: gifts.length
+  };
 }
 
 
@@ -806,7 +831,17 @@ function render() {
             <i style="width:${percent}%"></i>
           </div>
 
-          <small>${footer}</small>
+          <small id="person-status-${esc(person.id)}">${footer}</small>
+
+          <button
+            type="button"
+            class="person-open"
+            data-recipient-open="${esc(person.id)}"
+            aria-label="View purchases for ${esc(person.name)}"
+            aria-describedby="person-status-${esc(person.id)}"
+          ></button>
+
+          <span class="chevron" aria-hidden="true">›</span>
         </article>
       `;
     })
@@ -880,6 +915,8 @@ function render() {
   }
 
   updateChildSelect();
+
+  renderRecipientDetail();
 }
 
 
@@ -918,6 +955,7 @@ const dialogOpeners = new Map();
 
 const DIALOG_FALLBACK_FOCUS = {
   purchaseDialog: "#addBtn",
+  recipientDialog: "#manageBtn",
   peopleDialog: "#manageBtn",
   settingsDialog: "#settingsBtn",
   importDialog: "#importBtn"
@@ -940,6 +978,12 @@ function focusTargetFor(opener) {
 
   if (opener.isConnected) {
     return opener;
+  }
+
+  if (opener.dataset.recipientOpen) {
+    return document.querySelector(
+      `[data-recipient-open="${CSS.escape(opener.dataset.recipientOpen)}"]`
+    );
   }
 
   if (opener.dataset.action) {
@@ -968,6 +1012,227 @@ document.querySelectorAll("dialog").forEach((dialog) => {
       target.focus();
     }
   });
+});
+
+
+// ============================================================
+// Recipient detail
+// ============================================================
+
+function itemLabel(count) {
+  return `${count} item${count === 1 ? "" : "s"}`;
+}
+
+function openRecipientDetail(recipientId, opener) {
+  if (!state.people.some((person) => person.id === recipientId)) {
+    toast("That recipient no longer exists.");
+    return;
+  }
+
+  detailState = {
+    recipientId,
+    filter: "all",
+    opener,
+    resumeAfterEdit: false
+  };
+
+  renderRecipientDetail();
+
+  openDialog($("#recipientDialog"), opener, $("#recipientTitle"));
+}
+
+function purchaseItemHtml(purchase) {
+  return `
+    <li class="detail-item">
+      <div>
+        <h4>${esc(purchase.item)}</h4>
+
+        <div class="meta">
+          ${esc(formatDate(purchase.date))}
+          ${purchase.store ? `· ${esc(purchase.store)}` : ""}
+          ${purchase.wrapped ? '· <span class="badge">Wrapped</span>' : ""}
+        </div>
+      </div>
+
+      <div class="price">${money(purchase.price)}</div>
+
+      <div class="purchase-actions">
+        <button type="button" data-detail-action="edit" data-id="${esc(purchase.id)}" aria-label="Edit ${esc(purchase.item)}">
+          Edit
+        </button>
+
+        <button type="button" data-detail-action="delete" data-id="${esc(purchase.id)}" aria-label="Delete ${esc(purchase.item)}">
+          Delete
+        </button>
+      </div>
+    </li>
+  `;
+}
+
+function purchaseSectionHtml(type, label, total, count, purchases) {
+  const body = purchases.length
+    ? `<ul class="detail-list">${[...purchases]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map(purchaseItemHtml)
+        .join("")}</ul>`
+    : `<p class="empty-note">No ${label} items for this recipient yet.</p>`;
+
+  return `
+    <section class="detail-section" aria-labelledby="detail-${type}-heading">
+      <h3 id="detail-${type}-heading">${label} • ${money(total)} • ${itemLabel(count)}</h3>
+      ${body}
+    </section>
+  `;
+}
+
+function renderRecipientDetail() {
+  if (!detailState) {
+    return;
+  }
+
+  const person = state.people.find(
+    (item) => item.id === detailState.recipientId
+  );
+
+  if (!person) {
+    detailState = null;
+    $("#recipientDialog").close();
+    toast("That recipient was removed.");
+    return;
+  }
+
+  const summary = recipientSummary(state.purchases, person.id);
+
+  $("#recipientTitle").textContent = person.name;
+  $("#recipientTotal").textContent = money(summary.total);
+  $("#detailAllTotal").textContent = money(summary.total);
+  $("#detailAllCount").textContent = itemLabel(summary.count);
+  $("#detailStockingTotal").textContent = money(summary.stockingTotal);
+  $("#detailStockingCount").textContent = itemLabel(summary.stockingCount);
+  $("#detailGiftTotal").textContent = money(summary.giftTotal);
+  $("#detailGiftCount").textContent = itemLabel(summary.giftCount);
+
+  // The selected category is shown by aria-pressed and a visible style, not colour alone.
+  document.querySelectorAll("[data-detail-filter]").forEach((chip) => {
+    const selected = chip.dataset.detailFilter === detailState.filter;
+
+    chip.classList.toggle("active", selected);
+    chip.setAttribute("aria-pressed", String(selected));
+  });
+
+  const mine = state.purchases.filter(
+    (purchase) => purchase.recipientId === person.id
+  );
+
+  const showStocking = detailState.filter === "all" || detailState.filter === "Stocking";
+  const showGifts = detailState.filter === "all" || detailState.filter === "Gift";
+
+  if (summary.count === 0) {
+    $("#recipientPurchases").innerHTML = `
+      <p class="empty-note">
+        No purchases for ${esc(person.name)} yet. Use Add purchase on the main screen to add one.
+      </p>
+    `;
+
+    return;
+  }
+
+  $("#recipientPurchases").innerHTML = [
+    showStocking &&
+      purchaseSectionHtml(
+        "Stocking",
+        "Stocking",
+        summary.stockingTotal,
+        summary.stockingCount,
+        mine.filter((purchase) => purchase.type === "Stocking")
+      ),
+    showGifts &&
+      purchaseSectionHtml(
+        "Gift",
+        "Gifts",
+        summary.giftTotal,
+        summary.giftCount,
+        mine.filter((purchase) => purchase.type === "Gift")
+      )
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+function closeRecipientDetail() {
+  $("#recipientDialog").close();
+}
+
+// Editing reuses the purchase form. The detail view closes while the form is open
+// and reopens for the same recipient afterwards.
+function editFromDetail(id, opener) {
+  if (!state.purchases.some((purchase) => purchase.id === id)) {
+    return;
+  }
+
+  detailState.resumeAfterEdit = true;
+
+  closeRecipientDetail();
+
+  editPurchase(id, opener);
+}
+
+$("#peopleCards").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-recipient-open]");
+
+  if (button) {
+    openRecipientDetail(button.dataset.recipientOpen, button);
+  }
+});
+
+$("#recipientDialog").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-detail-filter]");
+
+  if (chip && detailState) {
+    detailState.filter = chip.dataset.detailFilter;
+    renderRecipientDetail();
+    return;
+  }
+
+  const button = event.target.closest("button[data-detail-action]");
+
+  if (!button || !detailState) {
+    return;
+  }
+
+  if (button.dataset.detailAction === "edit") {
+    editFromDetail(button.dataset.id, button);
+  } else {
+    deletePurchase(button.dataset.id);
+
+    // The deleted row's button is gone after re-render, so focus moves to the heading.
+    if (!button.isConnected) {
+      $("#recipientTitle").focus();
+    }
+  }
+});
+
+$("#purchaseDialog").addEventListener("close", () => {
+  if (!detailState || !detailState.resumeAfterEdit) {
+    return;
+  }
+
+  detailState.resumeAfterEdit = false;
+
+  renderRecipientDetail();
+
+  if (detailState) {
+    openDialog($("#recipientDialog"), detailState.opener, $("#recipientTitle"));
+  }
+});
+
+$("#recipientDialog").addEventListener("close", () => {
+  const dialog = $("#recipientDialog");
+
+  // A close event can arrive after the detail view has reopened, so check the current state.
+  if (!dialog.open && detailState && !detailState.resumeAfterEdit) {
+    detailState = null;
+  }
 });
 
 
@@ -1144,9 +1409,9 @@ $("#purchaseForm").addEventListener("submit", (event) => {
 
 $("#search").oninput = render;
 
-document.querySelectorAll(".chip").forEach((button) => {
+document.querySelectorAll(".chip[data-filter]").forEach((button) => {
   button.onclick = () => {
-    document.querySelectorAll(".chip").forEach((chip) => {
+    document.querySelectorAll(".chip[data-filter]").forEach((chip) => {
       chip.classList.remove("active");
       chip.setAttribute("aria-pressed", "false");
     });

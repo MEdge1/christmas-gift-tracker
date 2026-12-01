@@ -56,6 +56,10 @@ The app is served by GitHub Pages from the repository root. All asset paths are 
 
 **Developer note:** whenever a cached runtime asset changes, increment `APP_VERSION` in `sw.js` (for example, from `"5"` to `"6"`). The assets are the files listed in `APP_FILES`. Browsers install a new worker only when `sw.js` changes byte for byte, and the new version replaces the offline copies. When the new worker activates, it deletes the previous `christmas-gift-tracker-v*` cache and the legacy `gift-tracker-v2` cache. It leaves other caches alone. Keep the paths in `APP_FILES` relative so they work under the subpath. After a change, test the deployment under `/christmas-gift-tracker/`.
 
+## Recipient details
+
+Tap a recipient card on the main screen to open that recipient's detail view. It shows the total spent, the Stocking and Gifts totals and item counts, and that recipient's purchases in separate sections. Use **All**, **Stocking**, or **Gifts** to show one category. Edit and Delete work from the detail view. Totals are calculated from the stored purchases each time, and nothing extra is saved.
+
 ## Spreadsheet import
 
 The first worksheet needs these columns. Capitalization and spacing do not matter, and the aliases in parentheses are also accepted:

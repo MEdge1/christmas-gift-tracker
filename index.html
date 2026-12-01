@@ -333,6 +333,64 @@
 
 
   <!-- ======================================================
+       RECIPIENT DETAIL DIALOG
+       ====================================================== -->
+
+  <dialog id="recipientDialog" aria-labelledby="recipientTitle">
+
+    <div class="recipient-detail">
+
+      <div class="dialog-head">
+
+        <h2 id="recipientTitle" tabindex="-1">Recipient</h2>
+
+        <button
+          id="closeRecipientBtn"
+          type="button"
+          data-close-dialog
+          class="icon-btn"
+          aria-label="Close recipient details"
+        >
+          ✕
+        </button>
+
+      </div>
+
+      <p class="recipient-total">
+        <span>Total spent</span>
+        <strong id="recipientTotal">$0.00</strong>
+      </p>
+
+      <div class="chip-row" role="group" aria-label="Show purchases by category">
+
+        <button type="button" class="chip detail-chip" data-detail-filter="all" aria-pressed="true">
+          <span>All</span>
+          <strong id="detailAllTotal">$0.00</strong>
+          <span id="detailAllCount">0 items</span>
+        </button>
+
+        <button type="button" class="chip detail-chip" data-detail-filter="Stocking" aria-pressed="false">
+          <span>Stocking</span>
+          <strong id="detailStockingTotal">$0.00</strong>
+          <span id="detailStockingCount">0 items</span>
+        </button>
+
+        <button type="button" class="chip detail-chip" data-detail-filter="Gift" aria-pressed="false">
+          <span>Gifts</span>
+          <strong id="detailGiftTotal">$0.00</strong>
+          <span id="detailGiftCount">0 items</span>
+        </button>
+
+      </div>
+
+      <div id="recipientPurchases"></div>
+
+    </div>
+
+  </dialog>
+
+
+  <!-- ======================================================
        IMPORT DIALOG
        ====================================================== -->
 

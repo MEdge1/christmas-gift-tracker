@@ -282,7 +282,22 @@ Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape). Automated browser 
 - [ ] Screen-reader check (optional): the Add purchase, Manage, and Settings dialogs are announced by their headings, and a saved purchase is announced once.
 - [ ] Contrast: muted grey text, the red Add purchase button, danger buttons, and the header text remain readable. At last check, muted text on white was about 4.9:1, white on the red button about 6.1:1, and the danger text on its pink background about 6.9:1.
 
-## 31. Privacy check before release
+## 31. Recipient details
+
+- [ ] On the main screen, tap a recipient card. The detail view opens and shows the recipient's name, total spent, Stocking total and item count, and Gifts total and item count.
+- [ ] Tap **Stocking**. Only Stocking items show. Tap **Gifts**, then **All**. The selected button is marked by a check mark and by its pressed state.
+- [ ] Edit an item. Save. The detail view returns for the same recipient with totals updated.
+- [ ] Edit an item and choose a different recipient. Save. The item disappears from this recipient's detail view.
+- [ ] Edit an item and tap Cancel. The detail view returns with no change.
+- [ ] Delete an item and confirm. The detail view stays open with totals updated. Delete the last item and confirm an empty-state message appears instead of the view closing.
+- [ ] Add a purchase from the main screen for this recipient. Reopen the detail view and confirm the purchase is listed.
+- [ ] Close with the ✕ button. Focus returns to the same recipient card.
+- [ ] Open a recipient with no purchases. The totals show $0.00 and 0 items, with a message that explains how to add one.
+- [ ] Keyboard: Tab to a recipient card, press Enter or Space to open, and press Space on the ✕ button to close.
+- [ ] Escape closes the detail view and returns focus to the card. (Manual: automated browser runs could not confirm Escape.)
+- [ ] iPhone (320 to 430 px wide, and landscape): the detail view fits the screen, scrolls inside itself, and keeps the category buttons, Edit, Delete, and ✕ reachable. Long item names wrap.
+
+## 32. Privacy check before release
 
 Run these checks before every push or release.
 

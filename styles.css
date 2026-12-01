@@ -34,6 +34,25 @@ dialog{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px - env(safe-ar
 /* Focus is always visible. The header uses a light ring on dark green. */
 :focus-visible{outline:3px solid #0b57d0;outline-offset:2px}
 header .icon-btn:focus-visible,.fab:focus-visible{outline-color:#ffd166}
+.person-card{position:relative;padding-right:34px}
+.person-open{position:absolute;inset:0;width:100%;height:100%;min-height:44px;margin:0;border:0;border-radius:15px;background:transparent;cursor:pointer}
+.person-open:focus-visible{outline:3px solid var(--deep);outline-offset:2px}
+.person-card .chevron{position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:24px;line-height:1;color:var(--green);pointer-events:none}
+.recipient-detail{padding:20px}
+.recipient-total{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 12px}
+.recipient-total strong{font-size:22px;font-weight:800}
+.chip-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.chip.detail-chip{white-space:normal;flex-direction:column;justify-content:center;text-align:center;line-height:1.25;padding:8px 6px;min-width:0;border-radius:14px}
+.chip.detail-chip strong{font-size:15px;overflow-wrap:anywhere}
+.chip.detail-chip span{font-size:12px}
+.chip.detail-chip[aria-pressed="true"]::before{content:"✓ "}
+.detail-section h3{font-size:16px;margin:14px 0 6px;overflow-wrap:anywhere}
+.detail-list{list-style:none;margin:0;padding:0}
+.detail-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.detail-item h4{margin:0 0 2px;font-size:15px;overflow-wrap:anywhere}
+.detail-item .price{font-weight:800;white-space:nowrap}
+.detail-item .purchase-actions{grid-column:1/-1}
+.empty-note{color:var(--muted,#4b5b55);margin:8px 0}
 
 /* Text for screen readers only. */
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}

@@ -65,6 +65,15 @@ function formatDate(dateString) {
 }
 
 
+// Local calendar date as YYYY-MM-DD. toISOString() would use UTC instead.
+
+function localDateString(date = new Date()) {
+  const offsetMs = date.getTimezoneOffset() * 60000;
+
+  return new Date(date - offsetMs).toISOString().slice(0, 10);
+}
+
+
 // ============================================================
 // Main rendering
 // ============================================================
@@ -167,7 +176,7 @@ function render() {
 
               <div class="meta">
                 ${esc(purchase.child)}
-                · ${formatDate(purchase.date)}
+                · ${esc(formatDate(purchase.date))}
                 ${
                   purchase.store
                     ? `· ${esc(purchase.store)}`
@@ -191,11 +200,11 @@ function render() {
             </div>
 
             <div class="purchase-actions">
-              <button onclick="editPurchase('${purchase.id}')">
+              <button type="button" data-action="edit" data-id="${esc(purchase.id)}">
                 Edit
               </button>
 
-              <button onclick="deletePurchase('${purchase.id}')">
+              <button type="button" data-action="delete" data-id="${esc(purchase.id)}">
                 Delete
               </button>
             </div>
@@ -248,8 +257,7 @@ function openAdd() {
 
   $("#formTitle").textContent = "Add purchase";
 
-  $("#dateBought").value =
-    new Date().toISOString().slice(0, 10);
+  $("#dateBought").value = localDateString();
 
   updateChildSelect();
 
@@ -264,28 +272,31 @@ $("#addBtn").addEventListener("click", () => {
 });
 
 
-// Close using X
+// Close any dialog from a button marked data-close-dialog.
+// These buttons are type="button", so they never submit a form.
 
-$("#closePurchaseBtn").addEventListener(
-  "click",
-  () => {
+document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+  button.addEventListener("click", () => {
+    button.closest("dialog").close();
+  });
+});
 
-    $("#purchaseDialog").close();
 
+// Edit or delete from the purchase list (event delegation)
+
+$("#purchaseList").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+
+  if (!button) {
+    return;
   }
-);
 
-
-// Close using Cancel
-
-$("#cancelPurchaseBtn").addEventListener(
-  "click",
-  () => {
-
-    $("#purchaseDialog").close();
-
+  if (button.dataset.action === "edit") {
+    editPurchase(button.dataset.id);
+  } else if (button.dataset.action === "delete") {
+    deletePurchase(button.dataset.id);
   }
-);
+});
 
 
 // Edit an existing purchase
@@ -369,14 +380,6 @@ window.deletePurchase = (id) => {
 
 
 // Save purchase
-
-$("#closePurchaseBtn").addEventListener("click", () => {
-  $("#purchaseDialog").close();
-});
-
-$("#cancelPurchaseBtn").addEventListener("click", () => {
-  $("#purchaseDialog").close();
-});
 
 $("#purchaseForm").addEventListener("submit", (event) => {
   event.preventDefault();

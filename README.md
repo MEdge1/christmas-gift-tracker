@@ -54,7 +54,7 @@ The app is served by GitHub Pages from the repository root. All asset paths are 
 
 **Updates never delete purchases or recipients.** Stored data is kept in localStorage. The service worker manages only its own cache storage, and it never reads or writes localStorage.
 
-**Developer note:** change `APP_VERSION` in `sw.js` (for example `"3"` to `"4"`) whenever any file listed in `APP_FILES` changes. Browsers install a new worker only when `sw.js` changes byte for byte, and the new version replaces the offline copies. When the new worker activates, it deletes the previous `christmas-gift-tracker-v*` cache and the legacy `gift-tracker-v2` cache. It leaves other caches alone. Keep the paths in `APP_FILES` relative so they work under the subpath. After a change, test the deployment under `/christmas-gift-tracker/`.
+**Developer note:** whenever a cached runtime asset changes, increment `APP_VERSION` in `sw.js` (for example, from `"5"` to `"6"`). The assets are the files listed in `APP_FILES`. Browsers install a new worker only when `sw.js` changes byte for byte, and the new version replaces the offline copies. When the new worker activates, it deletes the previous `christmas-gift-tracker-v*` cache and the legacy `gift-tracker-v2` cache. It leaves other caches alone. Keep the paths in `APP_FILES` relative so they work under the subpath. After a change, test the deployment under `/christmas-gift-tracker/`.
 
 ## Spreadsheet import
 

@@ -13,7 +13,7 @@ Use this checklist before each release and after changes to the service worker, 
 Start a local server from the project folder:
 
 ```powershell
-cd "C:\Users\Medgi\OneDrive\Documents\Gift Tracker\christmas-gift-tracker-pwa"
+cd C:\path\to\christmas-gift-tracker
 python -m http.server 8000
 ```
 
@@ -33,7 +33,7 @@ For the GitHub Pages subpath test, copy the project into a folder named `christm
 $stage = "$env:TEMP\gift-subpath"
 Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path "$stage\christmas-gift-tracker" | Out-Null
-Copy-Item -Recurse -Force "C:\Users\Medgi\OneDrive\Documents\Gift Tracker\christmas-gift-tracker-pwa\*" "$stage\christmas-gift-tracker"
+Copy-Item -Recurse -Force "C:\path\to\christmas-gift-tracker\*" "$stage\christmas-gift-tracker"
 cd $stage
 python -m http.server 8001
 ```

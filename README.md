@@ -18,6 +18,16 @@ python -m http.server 8000
 
 Open http://localhost:8000
 
+## Testing
+
+Automated tests use Node's built-in test runner. No packages are needed.
+
+```powershell
+node --test
+```
+
+Also run `node --check app.js` and `node --check sw.js` before committing. The manual smoke-test checklist, including the offline, update, and iPhone checks, is in [TESTING.md](TESTING.md).
+
 ## Deployment
 
 The app is served by GitHub Pages from the repository root. All asset paths are relative, so the app works under a subpath such as `/christmas-gift-tracker/`. The service worker's scope is the folder that contains `sw.js`.

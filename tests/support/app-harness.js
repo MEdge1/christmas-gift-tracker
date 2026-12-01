@@ -1,0 +1,104 @@
+// Loads the real app.js into a Node vm context so its pure helpers can be tested
+// without a browser. DOM elements are stubs: top-level wiring runs, but nothing is rendered.
+
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const APP_SOURCE = fs.readFileSync(
+  path.join(__dirname, "..", "..", "app.js"),
+  "utf8"
+);
+
+// Any property read or call on a stub returns another stub. Overrides supply values
+// that the top-level code reads and iterates over.
+function createElementStub(overrides = {}) {
+  return new Proxy(function stub() {}, {
+    get(_target, property) {
+      if (property in overrides) {
+        return overrides[property];
+      }
+
+      if (property === Symbol.toPrimitive) {
+        return () => "";
+      }
+
+      if (property === Symbol.iterator) {
+        return function* empty() {};
+      }
+
+      return createElementStub();
+    },
+    set() {
+      return true;
+    },
+    apply() {
+      return createElementStub();
+    },
+    construct() {
+      return createElementStub();
+    }
+  });
+}
+
+function createDocumentStub() {
+  return {
+    querySelector: () => createElementStub({ value: "", options: [], files: [] }),
+    querySelectorAll: () => [],
+    createElement: () => createElementStub(),
+    body: createElementStub(),
+    head: createElementStub()
+  };
+}
+
+function createLocalStorage(initialEntries = {}) {
+  const data = new Map(Object.entries(initialEntries));
+
+  return {
+    data,
+    getItem: (key) => (data.has(key) ? data.get(key) : null),
+    setItem: (key, value) => {
+      data.set(key, String(value));
+    },
+    removeItem: (key) => {
+      data.delete(key);
+    }
+  };
+}
+
+// Runs app.js once. Top-level code (startup loading, initial render) executes.
+function loadApp({ storage = {} } = {}) {
+  const localStorage = createLocalStorage(storage);
+  const alerts = [];
+
+  const context = {
+    localStorage,
+    crypto: globalThis.crypto,
+    document: createDocumentStub(),
+    navigator: {},
+    alert: (message) => alerts.push(message),
+    confirm: () => true,
+    console,
+    Intl,
+    Date,
+    Blob,
+    URL,
+    setTimeout,
+    clearTimeout
+  };
+
+  context.window = context;
+
+  vm.createContext(context);
+  vm.runInContext(APP_SOURCE, context, { filename: "app.js" });
+
+  // Reads a top-level function, const, or class from app.js by name.
+  const get = (name) => vm.runInContext(name, context);
+
+  return { get, localStorage, alerts };
+}
+
+// Copies a value out of the vm realm so node:test deep comparisons behave normally.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+module.exports = { loadApp, plain };

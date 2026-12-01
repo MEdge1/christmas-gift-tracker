@@ -578,12 +578,15 @@ function loadInitialState() {
 
     const state = createDefaultState();
 
+    const saved = writeStoredState(state);
+
     return {
       state,
       notice:
         `Saved data could not be read (${result.reason}). ` +
         `A copy is kept in browser storage under keys starting with "${RECOVERY_PREFIX}". ` +
-        "The app started with an empty recipient list."
+        "The app started with an empty recipient list." +
+        (saved ? "" : " The new state could not be saved, so changes will not persist.")
     };
   }
 

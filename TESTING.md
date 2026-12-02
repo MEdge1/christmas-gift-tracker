@@ -302,7 +302,7 @@ Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape). Automated browser 
 
 Automated tests cover the barcode rules, the engine selection, and the scanner state logic. The steps below need a real phone and camera.
 
-**Real-device results (V1 spike):** tested on an iPhone, in both the installed Home Screen app and Safari.
+**Real-device acceptance: complete.** Tested on an iPhone, in both the installed Home Screen app and Safari.
 
 - [x] Retail UPC or EAN barcode scans correctly. Pass.
 - [x] Leading zeroes are preserved. Pass.
@@ -312,13 +312,10 @@ Automated tests cover the barcode rules, the engine selection, and the scanner s
 - [x] Camera turns off when the app is backgrounded during a scan. Pass.
 - [x] Manual entry works. Pass.
 - [x] Portrait and landscape layouts work. Pass.
-
-**Not yet recorded:** Code 128 labels, offline use after one online visit, the denied-permission message, and the backup-file check. Run these before the release decision.
-
-- [ ] Code 128 label scans correctly.
-- [ ] After one online visit, airplane mode and a reload still allow scanning, and manual entry works.
-- [ ] Deny camera permission in iOS settings and tap **Scan barcode**. The message explains the problem, and **Enter barcode manually** is open.
-- [ ] Save a purchase with a barcode in the field. Export a JSON backup. The saved purchase has no barcode field in the file.
+- [x] Code 128 label scans correctly. Pass.
+- [x] Offline use after one online visit: scanning and manual entry work. Pass.
+- [x] Denied camera permission shows the explanation, with manual entry open. Pass.
+- [x] Saved purchases contain no barcode, and the JSON backup has no barcode field. Pass.
 
 ## 33. Privacy check before release
 

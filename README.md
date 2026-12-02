@@ -60,6 +60,10 @@ The app is served by GitHub Pages from the repository root. All asset paths are 
 
 Tap a recipient card on the main screen to open that recipient's detail view. It shows the total spent, the Stocking and Gifts totals and item counts, and that recipient's purchases in separate sections. Use **All**, **Stocking**, or **Gifts** to show one category. Edit and Delete work from the detail view. Totals are calculated from the stored purchases each time, and nothing extra is saved.
 
+## Barcode scanner
+
+On **Add purchase**, **Scan barcode** opens the camera and reads a retail barcode (UPC, EAN, or Code 128) when the browser supports it. The number fills a read-only Barcode field. It is not saved with the purchase, and nothing is looked up online. Camera images stay on the device. Where automatic scanning is not supported, or camera access is refused, the scanner says so and offers **Enter barcode manually**.
+
 ## Spreadsheet import
 
 The first worksheet needs these columns. Capitalization and spacing do not matter, and the aliases in parentheses are also accepted:

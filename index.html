@@ -242,6 +242,39 @@
       </label>
 
 
+      <div class="barcode-field">
+
+        <button
+          id="scanBarcodeBtn"
+          type="button"
+          class="secondary"
+        >
+          Scan barcode
+        </button>
+
+        <label for="barcode">
+          Barcode (not saved with the purchase)
+        </label>
+
+        <div class="barcode-input-row">
+          <input
+            id="barcode"
+            type="text"
+            readonly
+            placeholder="Not scanned"
+          >
+          <button
+            id="clearBarcodeBtn"
+            type="button"
+            class="secondary"
+          >
+            Clear
+          </button>
+        </div>
+
+      </div>
+
+
       <label>
         Price
 
@@ -384,6 +417,70 @@
       </div>
 
       <div id="recipientPurchases"></div>
+
+    </div>
+
+  </dialog>
+
+
+  <!-- ======================================================
+       BARCODE SCANNER DIALOG
+       Opened only by the Scan barcode button. Camera use stops when it closes.
+       ====================================================== -->
+
+  <dialog id="scannerDialog" aria-labelledby="scannerTitle" aria-describedby="scannerHelp">
+
+    <div class="scanner">
+
+      <div class="dialog-head">
+
+        <h2 id="scannerTitle" tabindex="-1">Scan barcode</h2>
+
+        <button
+          id="closeScannerBtn"
+          type="button"
+          data-close-dialog
+          class="icon-btn"
+          aria-label="Close barcode scanner"
+        >
+          ✕
+        </button>
+
+      </div>
+
+      <p id="scannerStatus" class="scanner-status" role="status" aria-live="polite"></p>
+
+      <div id="scannerView" class="scanner-view">
+        <video id="scannerVideo" autoplay muted playsinline aria-hidden="true"></video>
+        <div class="scanner-guide" aria-hidden="true">Align barcode here</div>
+      </div>
+
+      <p id="scannerHelp" class="scanner-help">
+        Point the camera at the product barcode. Camera images are not stored or sent anywhere.
+      </p>
+
+      <details id="manualDetails" class="manual-entry">
+
+        <summary>Enter barcode manually</summary>
+
+        <form id="manualForm" novalidate>
+
+          <label for="manualBarcode">Barcode number</label>
+
+          <div class="barcode-input-row">
+            <input
+              id="manualBarcode"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="32"
+            >
+            <button type="submit">Use barcode</button>
+          </div>
+
+        </form>
+
+      </details>
 
     </div>
 

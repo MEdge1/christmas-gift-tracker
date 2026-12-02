@@ -53,6 +53,26 @@ header .icon-btn:focus-visible,.fab:focus-visible{outline-color:#ffd166}
 .detail-item .price{font-weight:800;white-space:nowrap}
 .detail-item .purchase-actions{grid-column:1/-1}
 .empty-note{color:var(--muted,#4b5b55);margin:8px 0}
+.barcode-field{margin:12px 0}
+.barcode-field>label{margin:8px 0 0}
+.barcode-field>button{min-height:44px;margin:0}
+.barcode-input-row{display:flex;gap:8px;align-items:center;margin-top:5px}
+.barcode-input-row input{flex:1;min-width:0;border:1px solid #cdd7d2;border-radius:11px;padding:12px;font-size:16px;background:#fff}
+.barcode-input-row input[readonly]{background:#f4f7f5}
+.barcode-input-row button{min-height:44px;min-width:44px;padding:0 14px;border-radius:11px;border:0;font-weight:750;cursor:pointer;white-space:nowrap}
+.scanner{padding:20px}
+.scanner-status{min-height:1.5em;font-weight:700;margin:4px 0 10px}
+.scanner-view{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:4/3;max-height:45vh;width:100%}
+.scanner-view video{width:100%;height:100%;object-fit:cover;display:block}
+.scanner-guide{position:absolute;left:12%;right:12%;top:38%;height:24%;border:3px dashed #ffd166;border-radius:12px;color:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;font-size:13px;font-weight:700;text-shadow:0 1px 3px #000}
+.scanner-help{color:var(--muted,#4b5b55);margin:10px 0}
+.manual-entry{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.manual-entry summary{min-height:44px;display:flex;align-items:center;font-weight:750;color:var(--deep);cursor:pointer}
+.manual-entry form{margin-top:8px}
+.manual-entry label{margin:0 0 4px}
+.manual-entry input{flex:1;min-width:0;border:1px solid #cdd7d2;border-radius:11px;padding:12px;font-size:16px;background:#fff}
+.manual-entry button[type=submit]{min-height:44px;border:0;border-radius:11px;background:var(--deep);color:#fff;font-weight:750;padding:0 14px}
+@media (orientation:landscape) and (max-height:500px){.scanner-view{max-height:35vh}}
 
 /* Text for screen readers only. */
 .visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}

@@ -955,6 +955,7 @@ const dialogOpeners = new Map();
 
 const DIALOG_FALLBACK_FOCUS = {
   purchaseDialog: "#addBtn",
+  scannerDialog: "#scanBarcodeBtn",
   recipientDialog: "#manageBtn",
   peopleDialog: "#manageBtn",
   settingsDialog: "#settingsBtn",
@@ -1248,6 +1249,8 @@ function openAdd() {
 
   $("#editId").value = "";
 
+  $("#barcode").value = "";
+
   $("#formTitle").textContent = "Add purchase";
 
   $("#dateBought").value = localDateString();
@@ -1308,6 +1311,9 @@ window.editPurchase = (id, opener = null) => {
 
   $("#formTitle").textContent =
     "Edit purchase";
+
+  // Purchases saved before barcode support have no barcode. Nothing is migrated.
+  $("#barcode").value = "";
 
 
   $("#editId").value =
@@ -1401,6 +1407,358 @@ $("#purchaseForm").addEventListener("submit", (event) => {
   save();
   $("#purchaseDialog").close();
   toast("Purchase saved");
+});
+
+
+// ============================================================
+// Barcode scanner (V1)
+// The barcode fills a temporary field in Add purchase. It is not part of the purchase,
+// is not saved, and is not sent anywhere. Camera frames are never stored or uploaded.
+// ============================================================
+
+const BARCODE_FORMATS = ["upc_a", "upc_e", "ean_13", "ean_8", "code_128"];
+const BARCODE_MAX_LENGTH = 32;
+const BARCODE_SCAN_INTERVAL_MS = 250;
+
+const SCANNER_MESSAGES = {
+  starting: "Starting camera…",
+  scanning: "Point the camera at the product barcode.",
+  permissionDenied:
+    "Camera access was denied. You can allow camera access in your browser settings or enter the barcode manually.",
+  noCamera: "No camera was found on this device. You can enter the barcode manually.",
+  unsupported:
+    "Automatic barcode scanning isn't supported in this browser yet. Enter the barcode manually.",
+  cameraError:
+    "The camera could not be started. You can close this window and try again, or enter the barcode manually."
+};
+
+// Trims surrounding whitespace and keeps the text as typed, so leading zeroes stay.
+// The value is never converted to a number. Returns { value } or { error }.
+function normalizeBarcode(raw) {
+  if (typeof raw !== "string") {
+    return { error: "Enter a barcode number." };
+  }
+
+  const value = raw.trim();
+
+  if (!value) {
+    return { error: "Enter a barcode number." };
+  }
+
+  if (value.length > BARCODE_MAX_LENGTH) {
+    return { error: `Barcode numbers can be up to ${BARCODE_MAX_LENGTH} characters.` };
+  }
+
+  if (!/^[\x21-\x7E]+$/.test(value)) {
+    return { error: "Use letters and numbers only, with no spaces." };
+  }
+
+  return { value };
+}
+
+// Checked at runtime, never assumed.
+function hasBarcodeDetector(scope = globalThis) {
+  return "BarcodeDetector" in scope;
+}
+
+// Keeps only the preferred formats that the browser reports as supported.
+function pickBarcodeFormats(supported) {
+  return BARCODE_FORMATS.filter((format) => supported.includes(format));
+}
+
+// Maps a camera error to a message key. Raw error details are never shown to the user.
+function cameraErrorKind(error) {
+  const name = error && error.name;
+
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "permissionDenied";
+  }
+
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "noCamera";
+  }
+
+  return "cameraError";
+}
+
+// Stops every track so the camera turns off. Safe to call more than once.
+function stopStream(stream) {
+  if (!stream || typeof stream.getTracks !== "function") {
+    return;
+  }
+
+  stream.getTracks().forEach((track) => track.stop());
+}
+
+// Scanner states and the events that move between them. Events not listed here are ignored.
+const SCANNER_TRANSITIONS = {
+  idle: { open: "requesting-camera", "open-unsupported": "unsupported" },
+  "requesting-camera": { ready: "scanning", denied: "permission-denied", error: "camera-error" },
+  scanning: { detected: "detected", error: "camera-error" },
+  detected: {},
+  "permission-denied": {},
+  unsupported: {},
+  "camera-error": {}
+};
+
+function nextScannerState(current, event) {
+  if (event === "close") {
+    return "idle";
+  }
+
+  const next = (SCANNER_TRANSITIONS[current] || {})[event];
+
+  return next || current;
+}
+
+
+// Runtime. `session` changes whenever scanning stops, so late camera callbacks are ignored.
+const scanner = {
+  state: "idle",
+  session: 0,
+  stream: null,
+  timer: null,
+  busy: false,
+  detector: null,
+  returnFocus: null
+};
+
+function setScannerState(event) {
+  scanner.state = nextScannerState(scanner.state, event);
+}
+
+function showScannerStatus(text) {
+  $("#scannerStatus").textContent = text;
+}
+
+// Stops the detection loop and the camera, and cancels any camera request still in progress.
+function stopBarcodeScanning() {
+  scanner.session++;
+
+  clearInterval(scanner.timer);
+  scanner.timer = null;
+  scanner.busy = false;
+  scanner.detector = null;
+
+  stopStream(scanner.stream);
+  scanner.stream = null;
+
+  $("#scannerVideo").srcObject = null;
+}
+
+// Formats the browser can decode. Empty means automatic scanning is unavailable.
+async function availableBarcodeFormats() {
+  if (!hasBarcodeDetector()) {
+    return [];
+  }
+
+  try {
+    const reported =
+      typeof BarcodeDetector.getSupportedFormats === "function"
+        ? await BarcodeDetector.getSupportedFormats()
+        : BARCODE_FORMATS;
+
+    return pickBarcodeFormats(reported);
+  } catch (error) {
+    return [];
+  }
+}
+
+// The camera is requested here only, after the user taps Scan barcode.
+function openBarcodeScanner(opener) {
+  stopBarcodeScanning();
+
+  scanner.state = "idle";
+  scanner.returnFocus = opener;
+
+  $("#manualBarcode").value = "";
+  $("#manualDetails").open = false;
+  $("#scannerView").hidden = false;
+  showScannerStatus("");
+
+  openDialog($("#scannerDialog"), opener, $("#scannerTitle"));
+
+  startBarcodeScanner(scanner.session);
+}
+
+async function startBarcodeScanner(session) {
+  const formats = await availableBarcodeFormats();
+
+  if (session !== scanner.session) {
+    return;
+  }
+
+  if (!formats.length) {
+    setScannerState("open-unsupported");
+    showScannerProblem("unsupported");
+    return;
+  }
+
+  setScannerState("open");
+  showScannerStatus(SCANNER_MESSAGES.starting);
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    setScannerState("error");
+    showScannerProblem("noCamera");
+    return;
+  }
+
+  let stream;
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
+    });
+  } catch (error) {
+    if (session !== scanner.session) {
+      return;
+    }
+
+    const kind = cameraErrorKind(error);
+
+    setScannerState(kind === "permissionDenied" ? "denied" : "error");
+    showScannerProblem(kind);
+    return;
+  }
+
+  // The user may have closed the scanner while the permission prompt was open.
+  if (session !== scanner.session) {
+    stopStream(stream);
+    return;
+  }
+
+  scanner.stream = stream;
+
+  const video = $("#scannerVideo");
+  video.srcObject = stream;
+
+  try {
+    await video.play();
+
+    if (video.readyState < 2) {
+      await new Promise((resolve) =>
+        video.addEventListener("loadeddata", resolve, { once: true })
+      );
+    }
+
+    if (session !== scanner.session) {
+      return;
+    }
+
+    scanner.detector = new BarcodeDetector({ formats });
+  } catch (error) {
+    if (session !== scanner.session) {
+      return;
+    }
+
+    setScannerState("error");
+    showScannerProblem("cameraError");
+    return;
+  }
+
+  setScannerState("ready");
+  showScannerStatus(SCANNER_MESSAGES.scanning);
+
+  scanner.timer = setInterval(() => scanFrame(session), BARCODE_SCAN_INTERVAL_MS);
+}
+
+// Shows a message and opens manual entry, so the user is never stuck on the camera screen.
+function showScannerProblem(kind) {
+  stopBarcodeScanning();
+
+  $("#scannerView").hidden = true;
+  $("#manualDetails").open = true;
+  showScannerStatus(SCANNER_MESSAGES[kind]);
+}
+
+// One frame at a time. Frames are read in memory and never kept.
+async function scanFrame(session) {
+  if (scanner.busy || session !== scanner.session || scanner.state !== "scanning") {
+    return;
+  }
+
+  scanner.busy = true;
+
+  try {
+    const codes = await scanner.detector.detect($("#scannerVideo"));
+
+    if (session !== scanner.session) {
+      return;
+    }
+
+    const found = codes
+      .map((code) => normalizeBarcode(code.rawValue))
+      .find((result) => result.value);
+
+    if (found) {
+      finishBarcodeScan(found.value);
+    }
+  } catch (error) {
+    // A frame that cannot be read is skipped. Scanning continues.
+  } finally {
+    scanner.busy = false;
+  }
+}
+
+function finishBarcodeScan(value) {
+  setScannerState("detected");
+  stopBarcodeScanning();
+
+  showScannerStatus(`Barcode found: ${value}`);
+
+  $("#barcode").value = value;
+
+  scanner.returnFocus = $("#item");
+
+  $("#scannerDialog").close();
+}
+
+$("#scannerDialog").addEventListener("close", () => {
+  stopBarcodeScanning();
+  setScannerState("close");
+
+  // Focus is moved explicitly because the Add purchase dialog is still open underneath.
+  const target = scanner.returnFocus;
+
+  scanner.returnFocus = null;
+
+  if (target && target.isConnected) {
+    target.focus();
+  }
+});
+
+// Leaving the app closes the scanner, which stops the camera.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && $("#scannerDialog").open) {
+    $("#scannerDialog").close();
+  }
+});
+
+$("#scanBarcodeBtn").addEventListener("click", () => {
+  openBarcodeScanner($("#scanBarcodeBtn"));
+});
+
+$("#clearBarcodeBtn").addEventListener("click", () => {
+  $("#barcode").value = "";
+});
+
+$("#manualForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const result = normalizeBarcode($("#manualBarcode").value);
+
+  if (result.error) {
+    showScannerStatus(result.error);
+    $("#manualBarcode").focus();
+    return;
+  }
+
+  scanner.returnFocus = $("#item");
+
+  $("#barcode").value = result.value;
+
+  $("#scannerDialog").close();
 });
 
 // ============================================================

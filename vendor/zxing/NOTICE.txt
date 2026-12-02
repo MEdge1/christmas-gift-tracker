@@ -1,0 +1,24 @@
+ZXing barcode decoding runtime (vendored)
+
+Package:        @zxing/library
+Version:        0.23.0 (pinned; do not use a floating or "latest" version)
+Source:         https://github.com/zxing-js/library (npm package @zxing/library)
+File:           zxing-library-0.23.0.umd.min.js
+SHA-256:        3EDE94153FB0C5B67A12D7ADFF6DECD827C2B22714FDC6FAECF27A8F20937EA6
+Size:           362,150 bytes (about 106 KB gzip)
+License:        Apache License 2.0. The full text is in LICENSE.txt in this folder.
+
+Maintenance status: the upstream project states that it is in maintenance mode.
+Changes are driven by contributed patches, and only bug fixes and minor
+enhancements are considered. Recent package or commit activity does not change
+this. Re-evaluate this dependency before relying on it for new features.
+
+How the app uses it: the scanner passes frames from the existing rear-camera
+video element to this library. The library does not open the camera, make
+network requests, or upload images. The file is loaded only when automatic
+scanning is needed, and it is cached by the service worker for offline use.
+
+Decoding hints are limited to UPC-A, UPC-E, EAN-13, EAN-8, and Code 128.
+
+To update: download the new pinned version, replace the file, update the
+version, hash, and size above, and bump APP_VERSION in sw.js.

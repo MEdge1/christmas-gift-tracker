@@ -300,20 +300,28 @@ Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape). Automated browser 
 
 ## 32. Barcode scanner (V1)
 
-Automated tests cover the barcode rules and the scanner state logic. These manual steps need a real phone and camera.
+Automated tests cover the barcode rules, the engine selection, and the scanner state logic. The steps below need a real phone and camera.
 
-- [ ] Open the installed Home Screen app. Tap **Add purchase**, then **Scan barcode**. iOS asks for camera permission only at this point. Allow it.
-- [ ] The rear camera opens. Scan a real UPC or EAN retail barcode. Scanning stops after the first success, and the camera indicator turns off.
-- [ ] The number appears in the Barcode field. If the barcode starts with zero, the zero is still there.
-- [ ] Tap **Scan barcode** again, then ✕. The camera indicator turns off and focus returns to **Scan barcode**.
+**Real-device results (V1 spike):** tested on an iPhone, in both the installed Home Screen app and Safari.
+
+- [x] Retail UPC or EAN barcode scans correctly. Pass.
+- [x] Leading zeroes are preserved. Pass.
+- [x] Recognition speed and reliability in ordinary store lighting: acceptable.
+- [x] Camera turns off after a successful scan. Pass.
+- [x] Camera turns off after Cancel. Pass.
+- [x] Camera turns off when the app is backgrounded during a scan. Pass.
+- [x] Manual entry works. Pass.
+- [x] Portrait and landscape layouts work. Pass.
+
+**Not yet recorded:** Code 128 labels, offline use after one online visit, the denied-permission message, and the backup-file check. Run these before the release decision.
+
+- [ ] Code 128 label scans correctly.
+- [ ] After one online visit, airplane mode and a reload still allow scanning, and manual entry works.
 - [ ] Deny camera permission in iOS settings and tap **Scan barcode**. The message explains the problem, and **Enter barcode manually** is open.
-- [ ] Use **Enter barcode manually**. Type a number with spaces, and check the message. Type a valid number and check that it fills the field with the leading zeros kept.
-- [ ] Open the scanner, switch to another app, and come back. The camera is off, and the scanner is closed.
-- [ ] Repeat in portrait and landscape. The video, status text, and Close button all stay on screen.
-- [ ] Save a purchase with a barcode in the field. Open Settings, then Export JSON backup. Confirm the saved purchase has no barcode field in the file.
-- [ ] Test in Safari as well as the Home Screen app. Note any difference in the camera permission prompt.
+- [ ] Save a purchase with a barcode in the field. Export a JSON backup. The saved purchase has no barcode field in the file.
 
 ## 33. Privacy check before release
+
 
 Run these checks before every push or release.
 

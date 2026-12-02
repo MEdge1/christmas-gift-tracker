@@ -1428,6 +1428,8 @@ const SCANNER_MESSAGES = {
   noCamera: "No camera was found on this device. You can enter the barcode manually.",
   unsupported:
     "Automatic barcode scanning isn't supported in this browser yet. Enter the barcode manually.",
+  decoderUnavailable:
+    "Automatic barcode scanning couldn't start on this device. Connect to the internet once and try again, or enter the barcode manually.",
   cameraError:
     "The camera could not be started. You can close this window and try again, or enter the barcode manually."
 };
@@ -1512,14 +1514,288 @@ function nextScannerState(current, event) {
 }
 
 
+// ------------------------------------------------------------
+// Decoding engines. Each engine reads frames from the scanner's own video element.
+// None of them opens the camera, makes network requests, or stores frames.
+// ------------------------------------------------------------
+
+// Pinned, vendored copy of @zxing/library 0.23.0 (maintenance mode). See vendor/zxing/NOTICE.txt.
+const ZXING_RUNTIME_URL = "vendor/zxing/zxing-library-0.23.0.umd.min.js";
+const ZXING_FORMAT_NAMES = ["UPC_A", "UPC_E", "EAN_13", "EAN_8", "CODE_128"];
+const ZXING_MAX_FRAME_WIDTH = 640;
+
+// Consecutive real decoder errors (not "no barcode in this frame") before the scanner reports a problem.
+const ENGINE_MAX_FAILURES = 20;
+
+function zxingLibrary() {
+  return globalThis.ZXing || null;
+}
+
+let zxingLoading = null;
+
+// Loads the bundled ZXing file once. It is precached by the service worker, so it also loads offline.
+const zxingRuntime = {
+  load() {
+    if (zxingLibrary()) {
+      return Promise.resolve(true);
+    }
+
+    if (!zxingLoading) {
+      zxingLoading = new Promise((resolve) => {
+        const script = document.createElement("script");
+
+        script.src = ZXING_RUNTIME_URL;
+        script.onload = () => resolve(Boolean(zxingLibrary()));
+        script.onerror = () => {
+          script.remove();
+          zxingLoading = null;
+          resolve(false);
+        };
+
+        document.head.append(script);
+      });
+    }
+
+    return zxingLoading;
+  }
+};
+
+// Builds an engine that runs one decode attempt at a time, on a timer. `prepare` runs once
+// per start and throws if the engine cannot initialize, so the caller can try the next engine.
+function createPollingEngine({ name, isSupported, prepare }) {
+  let running = null;
+
+  return {
+    name,
+    isSupported,
+
+    start(video, onDetected, onError) {
+      if (running) {
+        throw new Error("A scan is already running.");
+      }
+
+      const decodeFrame = prepare(video);
+      const run = { active: true, busy: false, failures: 0, timer: null };
+
+      running = run;
+      run.timer = setInterval(
+        () => runDecodeAttempt(run, video, decodeFrame, onDetected, onError),
+        BARCODE_SCAN_INTERVAL_MS
+      );
+    },
+
+    stop() {
+      if (running) {
+        running.active = false;
+        clearInterval(running.timer);
+        running = null;
+      }
+    }
+  };
+}
+
+async function runDecodeAttempt(run, video, decodeFrame, onDetected, onError) {
+  if (!run.active || run.busy) {
+    return;
+  }
+
+  run.busy = true;
+
+  try {
+    const value = await decodeFrame(video);
+
+    if (!run.active) {
+      return;
+    }
+
+    // A frame with no barcode is normal, so it resets the error count and scanning continues.
+    run.failures = 0;
+
+    if (value) {
+      run.active = false;
+      clearInterval(run.timer);
+      onDetected(value);
+    }
+  } catch (error) {
+    if (!run.active) {
+      return;
+    }
+
+    run.failures++;
+
+    if (run.failures >= ENGINE_MAX_FAILURES) {
+      run.active = false;
+      clearInterval(run.timer);
+      onError(error);
+    }
+  } finally {
+    run.busy = false;
+  }
+}
+
+function createNativeBarcodeEngine(formats) {
+  return createPollingEngine({
+    name: "native",
+    isSupported: () => hasBarcodeDetector() && formats.length > 0,
+
+    prepare: () => {
+      const detector = new BarcodeDetector({ formats });
+
+      return async (video) => {
+        const codes = await detector.detect(video);
+
+        const found = codes
+          .map((code) => normalizeBarcode(code.rawValue))
+          .find((result) => result.value);
+
+        return found ? found.value : null;
+      };
+    }
+  });
+}
+
+// Converts RGBA pixels to one luminance value per pixel, which is the input ZXing reads.
+function frameLuminance(rgba, pixelCount) {
+  const luminances = new Uint8ClampedArray(pixelCount);
+
+  for (let pixel = 0; pixel < pixelCount; pixel++) {
+    const index = pixel * 4;
+
+    luminances[pixel] =
+      (rgba[index] * 306 + rgba[index + 1] * 601 + rgba[index + 2] * 117) >> 10;
+  }
+
+  return luminances;
+}
+
+// Limits decoding to the five retail formats. Only these hints are set.
+function createZxingReader(lib) {
+  const hints = new Map();
+
+  hints.set(
+    lib.DecodeHintType.POSSIBLE_FORMATS,
+    ZXING_FORMAT_NAMES.map((name) => lib.BarcodeFormat[name])
+  );
+
+  const reader = new lib.MultiFormatReader();
+  reader.setHints(hints);
+
+  return reader;
+}
+
+function isNoBarcodeError(lib, error) {
+  return [lib.NotFoundException, lib.ChecksumException, lib.FormatException].some(
+    (type) => error instanceof type
+  );
+}
+
+// Returns the normalized barcode text, or null when this frame has no readable barcode.
+function decodeLuminanceFrame(lib, reader, luminances, width, height) {
+  const source = new lib.RGBLuminanceSource(luminances, width, height);
+  const bitmap = new lib.BinaryBitmap(new lib.HybridBinarizer(source));
+
+  try {
+    const result = reader.decode(bitmap);
+
+    return normalizeBarcode(result.getText()).value || null;
+  } catch (error) {
+    if (isNoBarcodeError(lib, error)) {
+      return null;
+    }
+
+    throw error;
+  } finally {
+    reader.reset();
+  }
+}
+
+function createZxingBarcodeEngine() {
+  return createPollingEngine({
+    name: "zxing",
+    isSupported: () => Boolean(zxingLibrary()),
+
+    prepare: () => {
+      const lib = zxingLibrary();
+
+      if (!lib) {
+        throw new Error("The barcode decoder is not loaded.");
+      }
+
+      const reader = createZxingReader(lib);
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
+      return async (video) => {
+        if (!video.videoWidth || video.readyState < 2) {
+          return null;
+        }
+
+        const scale = Math.min(1, ZXING_MAX_FRAME_WIDTH / video.videoWidth);
+        const width = Math.round(video.videoWidth * scale);
+        const height = Math.round(video.videoHeight * scale);
+
+        try {
+          canvas.width = width;
+          canvas.height = height;
+
+          context.drawImage(video, 0, 0, width, height);
+
+          const pixels = context.getImageData(0, 0, width, height).data;
+          const luminances = frameLuminance(pixels, width * height);
+
+          return decodeLuminanceFrame(lib, reader, luminances, width, height);
+        } finally {
+          // Releases the canvas memory. Frames are never kept.
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+      };
+    }
+  });
+}
+
+// Native is preferred when it can run. Otherwise ZXing is the engine.
+function createBarcodeScannerEngine(nativeFormats) {
+  const native = createNativeBarcodeEngine(nativeFormats);
+
+  return native.isSupported() ? native : createZxingBarcodeEngine();
+}
+
+function tryStartEngine(engine, video, onDetected, onError) {
+  try {
+    engine.start(video, onDetected, onError);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+// Starts exactly one engine. Native is tried first, and ZXing is loaded and started only
+// when native is missing or cannot start. The engines never run together.
+async function startScanEngine(nativeFormats, session, onDetected, onError) {
+  const video = $("#scannerVideo");
+  const selected = createBarcodeScannerEngine(nativeFormats);
+
+  if (selected.name === "native" && tryStartEngine(selected, video, onDetected, onError)) {
+    return selected;
+  }
+
+  if (!(await zxingRuntime.load()) || session !== scanner.session) {
+    return null;
+  }
+
+  const zxing = createZxingBarcodeEngine();
+
+  return tryStartEngine(zxing, video, onDetected, onError) ? zxing : null;
+}
+
+
 // Runtime. `session` changes whenever scanning stops, so late camera callbacks are ignored.
 const scanner = {
   state: "idle",
   session: 0,
   stream: null,
-  timer: null,
-  busy: false,
-  detector: null,
+  engine: null,
   returnFocus: null
 };
 
@@ -1531,14 +1807,18 @@ function showScannerStatus(text) {
   $("#scannerStatus").textContent = text;
 }
 
-// Stops the detection loop and the camera, and cancels any camera request still in progress.
+// Stops the active engine and the camera, and cancels any camera request still in progress.
+// Each is stopped once: the references are cleared before they are used.
 function stopBarcodeScanning() {
   scanner.session++;
 
-  clearInterval(scanner.timer);
-  scanner.timer = null;
-  scanner.busy = false;
-  scanner.detector = null;
+  const engine = scanner.engine;
+
+  scanner.engine = null;
+
+  if (engine) {
+    engine.stop();
+  }
 
   stopStream(scanner.stream);
   scanner.stream = null;
@@ -1588,9 +1868,12 @@ async function startBarcodeScanner(session) {
     return;
   }
 
-  if (!formats.length) {
-    setScannerState("open-unsupported");
-    showScannerProblem("unsupported");
+  // Without native support, the bundled decoder must load before the camera is requested.
+  if (!formats.length && !(await zxingRuntime.load())) {
+    if (session === scanner.session) {
+      setScannerState("open-unsupported");
+      showScannerProblem("decoderUnavailable");
+    }
     return;
   }
 
@@ -1645,8 +1928,6 @@ async function startBarcodeScanner(session) {
     if (session !== scanner.session) {
       return;
     }
-
-    scanner.detector = new BarcodeDetector({ formats });
   } catch (error) {
     if (session !== scanner.session) {
       return;
@@ -1657,10 +1938,31 @@ async function startBarcodeScanner(session) {
     return;
   }
 
+  const engine = await startScanEngine(
+    formats,
+    session,
+    (value) => handleEngineDetection(session, value),
+    () => handleEngineError(session)
+  );
+
+  if (session !== scanner.session) {
+    if (engine) {
+      engine.stop();
+    }
+    return;
+  }
+
+  // The decoder could not start. Manual entry is offered, and the camera is released.
+  if (!engine) {
+    setScannerState("error");
+    showScannerProblem("decoderUnavailable");
+    return;
+  }
+
+  scanner.engine = engine;
+
   setScannerState("ready");
   showScannerStatus(SCANNER_MESSAGES.scanning);
-
-  scanner.timer = setInterval(() => scanFrame(session), BARCODE_SCAN_INTERVAL_MS);
 }
 
 // Shows a message and opens manual entry, so the user is never stuck on the camera screen.
@@ -1672,33 +1974,20 @@ function showScannerProblem(kind) {
   showScannerStatus(SCANNER_MESSAGES[kind]);
 }
 
-// One frame at a time. Frames are read in memory and never kept.
-async function scanFrame(session) {
-  if (scanner.busy || session !== scanner.session || scanner.state !== "scanning") {
+// Engine callbacks from an earlier session are ignored.
+function handleEngineDetection(session, value) {
+  if (session === scanner.session) {
+    finishBarcodeScan(value);
+  }
+}
+
+function handleEngineError(session) {
+  if (session !== scanner.session) {
     return;
   }
 
-  scanner.busy = true;
-
-  try {
-    const codes = await scanner.detector.detect($("#scannerVideo"));
-
-    if (session !== scanner.session) {
-      return;
-    }
-
-    const found = codes
-      .map((code) => normalizeBarcode(code.rawValue))
-      .find((result) => result.value);
-
-    if (found) {
-      finishBarcodeScan(found.value);
-    }
-  } catch (error) {
-    // A frame that cannot be read is skipped. Scanning continues.
-  } finally {
-    scanner.busy = false;
-  }
+  setScannerState("error");
+  showScannerProblem("cameraError");
 }
 
 function finishBarcodeScan(value) {

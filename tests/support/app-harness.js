@@ -10,6 +10,8 @@ const APP_SOURCE = fs.readFileSync(
   "utf8"
 );
 
+const ZXING_SOURCE = path.join(__dirname, "..", "..", "vendor", "zxing", "zxing-library-0.23.0.umd.min.js");
+
 // Any property read or call on a stub returns another stub. Overrides supply values
 // that the top-level code reads and iterates over.
 function createElementStub(overrides = {}) {
@@ -78,7 +80,7 @@ function createLocalStorage(initialEntries = {}) {
 
 // Runs app.js once. Top-level code (startup loading, initial render) executes.
 // `navigator` and `document` can be replaced to test service-worker registration.
-function loadApp({ storage = {}, navigator = {}, document = {}, location = { reload() {} } } = {}) {
+function loadApp({ storage = {}, navigator = {}, document = {}, location = { reload() {} }, globals = {}, zxing = false } = {}) {
   const localStorage = createLocalStorage(storage);
   const alerts = [];
   const documentStub = Object.assign(createDocumentStub(), document);
@@ -97,12 +99,21 @@ function loadApp({ storage = {}, navigator = {}, document = {}, location = { rel
     Blob,
     URL,
     setTimeout,
-    clearTimeout
+    clearTimeout,
+    setInterval,
+    clearInterval
   };
 
   context.window = context;
 
   vm.createContext(context);
+  Object.assign(context, globals);
+
+  // Runs the vendored ZXing file exactly as the browser would load it, before app.js.
+  if (zxing) {
+    vm.runInContext(fs.readFileSync(ZXING_SOURCE, "utf8"), context, { filename: "zxing.js" });
+  }
+
   vm.runInContext(APP_SOURCE, context, { filename: "app.js" });
 
   // Reads a top-level function, const, or class from app.js by name.

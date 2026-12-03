@@ -59,15 +59,15 @@ Prepare a V2 value (from an older version, or a copy of a previous backup writte
 - [ ] Each purchase still shows its date, item, price, recipient, store, and wrapped flag.
 - [ ] Reload again. No new dialog appears, and the recipients keep the same IDs.
 
-## 3. Add purchase
+## 3. Add Item
 
-- [ ] Tap **Add purchase**. The "Date bought" field shows **today's local date**.
+- [ ] Tap **Add Item**. The "Date bought" field shows **today's local date**, and Status is **Wishlist**.
 - [ ] Enter item `Test Gift`, price `12.50`, recipient `Test Alpha`, type **Gift**, store `Test Store`, and tick **Wrapped**. Save.
 - [ ] The purchase appears with the right recipient, date, price, type, store, and Wrapped badge.
-- [ ] The total, purchase count, Gift count, and the recipient's spent amount all update.
+- [ ] The Purchased total, the Purchased count, the Gift count, and the recipient's Purchased spent all update. Wishlist items do not change them.
 - [ ] Add a second purchase of type **Stocking** with no store. Save.
 
-## 4. Edit purchase
+## 4. Edit item
 
 - [ ] Tap **Edit** on a purchase. Every field is filled in with the saved values.
 - [ ] Change the price to `20` and the recipient to another recipient. Save.
@@ -79,7 +79,7 @@ Prepare a V2 value (from an older version, or a copy of a previous backup writte
 - [ ] Choose **Cancel**. The purchase is still there, and the totals are unchanged.
 - [ ] Tap **Delete** again and choose **OK**. The purchase is removed and the totals update.
 
-## 6. Gift and Stocking filters
+## 6. Status and Category filters
 
 - [ ] Tap **Gifts**. Only Gift purchases are listed, and the count on the chip matches.
 - [ ] Tap **Stocking**. Only Stocking purchases are listed.
@@ -153,7 +153,7 @@ Use a CSV with these rows (one per line, after the header):
 ## 13. Export JSON backup
 
 - [ ] Open **Settings** and tap **Export JSON backup**. A file named `christmas-gift-tracker-backup.json` is saved.
-- [ ] Open the file in a text editor. It contains `"schemaVersion": 3`, a `people` array, and a `purchases` array, and each purchase has a `recipientId`.
+- [ ] Open the file in a text editor. It contains `"schemaVersion": 4`, a `people` array, and a `purchases` array, and each purchase has a `recipientId` and a `status`.
 - [ ] Do not share or commit this file. It contains your purchases.
 
 ## 14. Import V2 JSON backup
@@ -167,7 +167,7 @@ Create a synthetic V2 backup file: `people` with `name` and `budget`, `purchases
 ## 15. Import V3 JSON backup
 
 - [ ] Clear your test purchases after exporting one (step 13), or use a different browser profile.
-- [ ] Import the exported V3 file. The confirmation shows "Schema version: 3 (current format)".
+- [ ] Import the exported V3 file. The confirmation shows "Schema version: 3 (older format, will be converted to version 4)".
 - [ ] Confirm. Recipients, budgets, purchases, dates, types, stores, wrapped flags, and IDs all match the export.
 
 ## 16. Cancel backup import
@@ -200,7 +200,7 @@ With the network off (see step 19):
 - [ ] Add a purchase. It appears and is saved.
 - [ ] Edit a purchase. The change appears.
 - [ ] Delete a purchase. It is removed.
-- [ ] Search and the Gift and Stocking filters work.
+- [ ] Search and the Status and Category filters work.
 - [ ] Export a JSON backup. The file is created.
 
 ## 21. Offline CSV
@@ -250,8 +250,8 @@ This checks that an installed app gets a new release.
 Use Safari on an iPhone, or Chrome device emulation (DevTools, Toggle device toolbar). Check each size: **320 × 568**, **375 × 667**, **390 × 844**, **430 × 932**, and one landscape size such as **844 × 390**.
 
 - [ ] At each size, the header, summary, filters, and list fit without sideways scrolling.
-- [ ] The **Add purchase** button does not cover the last purchase in the list (scroll to the bottom to check).
-- [ ] The Add purchase dialog, the Manage dialog, and the Settings dialog fit the screen. Scroll inside each one to reach **Save**, **Cancel**, and the close (✕) button.
+- [ ] The **Add Item** button does not cover the last item in the list (scroll to the bottom to check).
+- [ ] The Add Item dialog, the Manage dialog, and the Settings dialog fit the screen. Scroll inside each one to reach **Save**, **Cancel**, and the close (✕) button.
 - [ ] A long item name (for example, 80 characters with no spaces) wraps inside its card.
 - [ ] The import preview scrolls sideways inside its own box, and the page itself does not scroll sideways.
 - [ ] Open a dialog and tap into a text field. The field stays visible above the on-screen keyboard.
@@ -274,14 +274,14 @@ Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape). Automated browser 
 
 - [ ] Tab reaches every button, field, and filter in a logical order: Settings, filters, Manage, Import Excel, search, then the purchase list.
 - [ ] Each focused element shows a visible focus outline.
-- [ ] Enter on **Add purchase** opens the dialog with focus in **Item**.
+- [ ] Enter on **Add Item** opens the dialog with focus in **Item**.
 - [ ] **Escape** closes an open dialog without saving, and focus returns to the control that opened it.
 - [ ] Space or Enter on the ✕ button, or on **Cancel**, closes the dialog without a required-field message, and focus returns to the opener.
 - [ ] Enter on **Save** with an empty Item shows the required-field message and keeps focus in the form.
 - [ ] After **Save** on an edited purchase, focus returns to that purchase's **Edit** button.
 - [ ] Tab from inside an open dialog stays inside the dialog.
-- [ ] Screen-reader check (optional): the Add purchase, Manage, and Settings dialogs are announced by their headings, and a saved purchase is announced once.
-- [ ] Contrast: muted grey text, the red Add purchase button, danger buttons, and the header text remain readable. At last check, muted text on white was about 4.9:1, white on the red button about 6.1:1, and the danger text on its pink background about 6.9:1.
+- [ ] Screen-reader check (optional): the Add Item, Manage, and Settings dialogs are announced by their headings, and a saved item is announced once.
+- [ ] Contrast: muted grey text, the red Add Item button, danger buttons, and the header text remain readable. At last check, muted text on white was about 4.9:1, white on the red button about 6.1:1, and the danger text on its pink background about 6.9:1.
 
 ## 31. Recipient details
 
@@ -312,3 +312,90 @@ Run these checks before every push or release.
 - [ ] `git status` shows only the files you intended to change.
 - [ ] The staged diff (`git --no-pager diff --cached`) is reviewed before any commit is pushed.
 - [ ] Test fixtures and test output contain synthetic data only.
+
+## 34. Release checks for schema 4 (Wishlist and Purchased)
+
+Checks are grouped by what they cover. Items marked **simulated** were run in a desktop browser with synthetic data and a mobile-sized viewport. They are not iPhone results.
+
+**Real-device checks: PENDING.** Nothing in this section has been verified on a real iPhone. The Manage Children zoom fix is verified only in simulated browser runs, so it stays pending until someone tests it on an iPhone in Safari and in the installed app.
+
+**Search and Add Item (simulated)**
+
+- [ ] Search has a visible label, icon, placeholder, and a Clear button when text is entered.
+- [ ] Search status shows the match count, or "No items found" with the query.
+- [ ] Clear Search empties the field, removes the status text, and keeps the focus in the search field.
+- [ ] Opening Add Item leaves Child blank, even after searching or filtering.
+
+**Manage Children (simulated)**
+
+- [ ] Child name and budget inputs are at least 16px, so focusing them does not auto-zoom in simulated Safari layouts.
+- [ ] The viewport meta tag does not block pinch-zoom. **iPhone zoom check: PENDING (real device).**
+
+**Status and price (simulated)**
+
+- [ ] A new item defaults to Wishlist. Wrapped is disabled, and the Price label reads "Estimated price, optional".
+- [ ] A Wishlist item with a blank price saves with no estimate, shown as "No estimate".
+- [ ] A Wishlist item with an explicit $0 saves 0 and shows "$0.00 estimate".
+- [ ] A Wishlist item with an estimate saves that amount and shows "estimate".
+- [ ] A Purchased item needs a price of 0 or more. A blank price is blocked.
+- [ ] Editing loads the saved status and price.
+- [ ] Mark as purchased opens the item as Purchased with its estimate prefilled. A blank price is blocked. Saving moves it to Purchased.
+- [ ] Changing Purchased to Wishlist asks for confirmation. Declining changes nothing. Accepting keeps the price as an estimate and clears Wrapped.
+- [ ] A Wishlist item is always saved with Wrapped off.
+
+**Totals, budgets, and filters (simulated)**
+
+- [ ] Purchased spent is the only spending total. Wishlist prices never count toward it.
+- [ ] Budget progress, remaining budget, and overspending use Purchased spend only.
+- [ ] The Wishlist estimate sums priced items. It reads "$X.XX+" when some items have no estimate, and "No estimates yet" when none do.
+- [ ] Status (All, Wishlist, Purchased) and Category (All, Gifts, Stocking) filter independently and combine.
+- [ ] Search combines with both filters. Status and category words are searchable.
+- [ ] Recipient cards show Purchased spend and a short Wishlist line.
+- [ ] Recipient details show Purchased and Wishlist totals, the same two filter groups, and Mark as purchased.
+- [ ] Edit, delete, reassignment, and status changes update the dashboard and the detail view immediately.
+
+**Spreadsheet import (simulated, CSV)**
+
+- [ ] A file with no Status column imports every valid row as Purchased.
+- [ ] Status values Wishlist, Wish list, Purchased, and Bought are accepted in any capitalization.
+- [ ] A blank or unknown Status is a row error.
+- [ ] A Wishlist row with a blank price imports with no estimate. An explicit 0 imports as 0.
+- [ ] A Wishlist row that says Wrapped yes imports with Wrapped off and a warning. The row is still imported.
+- [ ] The preview shows Status, price text, and Error and Warning labels. Cancel changes nothing.
+- [ ] XLSX import keeps its existing SheetJS network dependency. Offline, it shows the documented message.
+
+**JSON backups (simulated)**
+
+- [ ] Export writes schemaVersion 4 with statuses, null Wishlist prices, and explicit zeros. It contains no totals, filters, search text, or recovery data.
+- [ ] A V2 backup imports as V4 with stable recipient IDs and every item Purchased.
+- [ ] A V3 backup imports as V4 with its IDs kept and every item Purchased.
+- [ ] A V4 backup imports with statuses, nulls, and zeros preserved.
+- [ ] An invalid V4 backup is refused before confirmation. Missing or unknown status, Purchased without a price, Wishlist wrapped, a malformed price or date, and an unknown recipient reference are all refused. The active data stays byte-identical, and no recovery copy is created.
+- [ ] Confirming a valid backup creates one recovery copy of the previous raw data, verifies it, and then replaces the data.
+- [ ] If the recovery copy cannot be saved, the import stops and the data is unchanged.
+- [ ] A round trip (export, replace, import) restores IDs, statuses, nulls, zeros, dates, types, stores, wrapped values, and totals.
+
+**Offline (simulated)**
+
+- [ ] After one online visit, the app launches offline and renders migrated items.
+- [ ] Add, edit, delete, mark as purchased, Purchased to Wishlist, search, filters, recipient details, JSON export, and CSV import all work offline.
+- [ ] Excel import shows the documented message when offline.
+
+**Service-worker transition (simulated)**
+
+- [ ] A browser running origin/main 336a173 with synthetic V3 data updates to this build without clearing site data.
+- [ ] The v14 cache replaces the v9 app cache. An unrelated cache survives.
+- [ ] V3 becomes V4 exactly once. Exactly one recovery copy is created and contains the exact previous V3 raw string.
+- [ ] Every migrated item is Purchased. IDs, dates, prices, stores, types, and wrapped values are unchanged. Purchased totals are unchanged overall and per recipient.
+- [ ] The page reloads at most once, with no reload loop. Later reloads do not migrate again or create recovery copies.
+- [ ] The scanner UI and its runtime are absent.
+
+**Scanner (absence)**
+
+- [ ] No Scan barcode button, no Barcode field, and no scanner dialog.
+- [ ] No camera permission is requested.
+- [ ] No barcode runtime is included in the app or in `APP_FILES`.
+
+## 35. Privacy check before release (repeat)
+
+Run the privacy check in section 33 again before tagging this release.

@@ -317,7 +317,30 @@ Run these checks before every push or release.
 
 Checks are grouped by what they cover. Items marked **simulated** were run in a desktop browser with synthetic data and a mobile-sized viewport. They are not iPhone results.
 
-**Real-device checks: PENDING.** Nothing in this section has been verified on a real iPhone. The Manage Children zoom fix is verified only in simulated browser runs, so it stays pending until someone tests it on an iPhone in Safari and in the installed app.
+**Real-device acceptance: PASSED (user-verified manual iPhone testing).** The checks in the "Real-device acceptance" group below were run by the project owner on a real iPhone. Simulated checks in the other groups were run in a desktop browser and are not iPhone results. The iPhone model and iOS version are not recorded here.
+
+**Real-device acceptance (user-verified, iPhone)**
+
+- [x] Manage Children: focusing the child Name field does not cause unwanted automatic zoom.
+- [x] Manage Children: focusing the Budget field does not cause unwanted automatic zoom.
+- [x] Manage Children: the keyboard does not make Save, Cancel, or Close unusable.
+- [x] Manage Children: closing returns to the normal app view.
+- [x] Manage Children: portrait and landscape are acceptable.
+- [x] Search: the control is clearly recognizable as a search field.
+- [x] Search: typing makes the active-search state understandable.
+- [x] Search: Clear Search works, and clearing it does not reset the selected filters.
+- [x] Add Item: Child starts blank, a random recipient is not selected, and search text does not populate Child.
+- [x] Add Item: Wishlist is the default Status.
+- [x] Add Item: a Wishlist item can be saved without an estimated price, or with one.
+- [x] Add Item: Purchased requires a price.
+- [x] Mark as purchased works correctly.
+- [x] Wishlist to Purchased updates the item and spending correctly.
+- [x] Purchased to Wishlist shows the confirmation. Declining leaves the item unchanged. Accepting removes the item from Purchased spending, and a retained price behaves as a Wishlist estimate.
+- [x] Wrapped behavior is correct after status changes.
+- [x] Status and Category filters are understandable, and they work together naturally.
+- [x] Purchased spending and Wishlist estimates are clearly distinguishable.
+- [x] Recipient details are understandable and usable on the phone, and Mark as purchased works from the phone UI.
+
 
 **Search and Add Item (simulated)**
 
@@ -329,7 +352,7 @@ Checks are grouped by what they cover. Items marked **simulated** were run in a 
 **Manage Children (simulated)**
 
 - [ ] Child name and budget inputs are at least 16px, so focusing them does not auto-zoom in simulated Safari layouts.
-- [ ] The viewport meta tag does not block pinch-zoom. **iPhone zoom check: PENDING (real device).**
+- [ ] The viewport meta tag does not block pinch-zoom. The iPhone input-focus zoom checks are recorded in the real-device group above.
 
 **Status and price (simulated)**
 

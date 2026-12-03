@@ -2,6 +2,8 @@
 
 A small offline-capable Progressive Web App for tracking gifts and stocking items by recipient and budget. Data is stored only in the browser on the device where it is entered.
 
+Latest release: [Gift Tracker V4 release notes and upgrade guide](RELEASE-V4.md).
+
 ## Privacy
 
 - This repository and its GitHub Pages site are public. Never commit real names, purchases, budgets, spreadsheets, screenshots, or backup files.

@@ -298,24 +298,9 @@ Use only the keyboard (Tab, Shift+Tab, Enter, Space, Escape). Automated browser 
 - [ ] Escape closes the detail view and returns focus to the card. (Manual: automated browser runs could not confirm Escape.)
 - [ ] iPhone (320 to 430 px wide, and landscape): the detail view fits the screen, scrolls inside itself, and keeps the category buttons, Edit, Delete, and ✕ reachable. Long item names wrap.
 
-## 32. Barcode scanner (V1)
+## 32. Barcode scanning
 
-Automated tests cover the barcode rules, the engine selection, and the scanner state logic. The steps below need a real phone and camera.
-
-**Real-device acceptance: complete.** Tested on an iPhone, in both the installed Home Screen app and Safari.
-
-- [x] Retail UPC or EAN barcode scans correctly. Pass.
-- [x] Leading zeroes are preserved. Pass.
-- [x] Recognition speed and reliability in ordinary store lighting: acceptable.
-- [x] Camera turns off after a successful scan. Pass.
-- [x] Camera turns off after Cancel. Pass.
-- [x] Camera turns off when the app is backgrounded during a scan. Pass.
-- [x] Manual entry works. Pass.
-- [x] Portrait and landscape layouts work. Pass.
-- [x] Code 128 label scans correctly. Pass.
-- [x] Offline use after one online visit: scanning and manual entry work. Pass.
-- [x] Denied camera permission shows the explanation, with manual entry open. Pass.
-- [x] Saved purchases contain no barcode, and the JSON backup has no barcode field. Pass.
+Barcode scanning is not currently offered, and the app does not request camera access.
 
 ## 33. Privacy check before release
 

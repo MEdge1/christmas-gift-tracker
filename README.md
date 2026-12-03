@@ -60,11 +60,9 @@ The app is served by GitHub Pages from the repository root. All asset paths are 
 
 Tap a recipient card on the main screen to open that recipient's detail view. It shows the total spent, the Stocking and Gifts totals and item counts, and that recipient's purchases in separate sections. Use **All**, **Stocking**, or **Gifts** to show one category. Edit and Delete work from the detail view. Totals are calculated from the stored purchases each time, and nothing extra is saved.
 
-## Barcode scanner
+## Barcode scanning
 
-On **Add purchase**, **Scan barcode** opens the camera and reads a retail barcode (UPC-A, UPC-E, EAN-13, EAN-8, or Code 128). Where the browser provides native barcode detection, that is used. Otherwise a bundled copy of the ZXing decoder (`@zxing/library` 0.23.0, in `vendor/zxing/`) reads frames from the same camera view. Only one decoder runs at a time, and the decoder never opens the camera itself. The number fills a read-only Barcode field. It is not saved with the purchase, and nothing is looked up online. Camera images are not stored or sent anywhere.
-
-The ZXing project is in maintenance mode, so only bug fixes and minor changes are expected. See `vendor/zxing/NOTICE.txt` for the version, hash, and license. If the decoder cannot load, or the camera is refused, the scanner says so and offers **Enter barcode manually**. Automatic scanning needs an HTTPS page (or `localhost`).
+Barcode scanning is not currently offered. Add the purchase details by hand.
 
 ## Spreadsheet import
 

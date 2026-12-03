@@ -6,7 +6,7 @@
 //
 // This worker never reads or writes localStorage, so purchase data is not affected.
 
-const APP_VERSION = "11";
+const APP_VERSION = "12";
 const CACHE_PREFIX = "christmas-gift-tracker-";
 const CACHE_NAME = `${CACHE_PREFIX}v${APP_VERSION}`;
 
@@ -21,8 +21,7 @@ const APP_FILES = [
   "styles.css",
   "manifest.webmanifest",
   "icon-192.png",
-  "icon-512.png",
-  "vendor/zxing/zxing-library-0.23.0.umd.min.js"
+  "icon-512.png"
 ];
 
 const APP_URLS = APP_FILES.map((file) => new URL(file, self.location).href);

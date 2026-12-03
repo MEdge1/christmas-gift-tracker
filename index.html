@@ -190,7 +190,7 @@
     class="fab"
     type="button"
   >
-    <span aria-hidden="true">＋</span> Add purchase
+    <span aria-hidden="true">＋</span> Add Item
   </button>
 
 
@@ -213,7 +213,7 @@
       <div class="dialog-head">
 
         <h2 id="formTitle">
-          Add purchase
+          Add Item
         </h2>
 
         <button
@@ -258,17 +258,37 @@
       </label>
 
 
-      <label>
-        Price
+      <fieldset class="status-group">
+        <legend>Status</legend>
 
-        <!-- Temporary: Price stays required until Commit 5 makes it optional for Wishlist items.
-             A Wishlist item with no price can be left unchanged, but not saved without a price. -->
+        <div class="status-options">
+          <label class="status-option">
+            <input type="radio" name="status" value="wishlist" checked>
+            <span>Wishlist</span>
+          </label>
+
+          <label class="status-option">
+            <input type="radio" name="status" value="purchased">
+            <span>Purchased</span>
+          </label>
+        </div>
+
+        <p class="field-help">
+          Wishlist is an idea not yet bought. Only Purchased items count toward spending.
+        </p>
+      </fieldset>
+
+
+      <label>
+        <span id="priceLabel">Estimated price</span>
+        <span id="priceHelp" class="optional">optional</span>
+
         <input
           id="price"
           type="number"
           min="0"
           step="0.01"
-          required
+          aria-describedby="priceHelp"
           placeholder="0.00"
         >
       </label>
@@ -318,7 +338,7 @@
       </label>
 
 
-      <label class="check">
+      <label class="check" id="wrappedLabel">
 
         <input
           id="wrapped"
@@ -326,6 +346,8 @@
         >
 
         Wrapped
+
+        <span id="wrappedHelp" class="optional" hidden>not available for Wishlist items</span>
 
       </label>
 
@@ -341,8 +363,8 @@
           Cancel
         </button>
 
-        <button type="submit">
-          Save purchase
+        <button id="saveBtn" type="submit">
+          Save Item
         </button>
 
       </div>

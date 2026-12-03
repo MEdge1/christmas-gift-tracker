@@ -319,6 +319,83 @@ function validateV4Purchase(raw) {
 }
 
 
+// ---------- Form status helpers ----------
+
+function selectedStatus() {
+  return document.querySelector('input[name="status"]:checked').value;
+}
+
+function setSelectedStatus(status) {
+  document.querySelector(`input[name="status"][value="${status}"]`).checked = true;
+}
+
+// Each status changes the form. Price is required only for Purchased. Wrapped is not
+// available for Wishlist items, so it is cleared and saved as false.
+function updateFormForStatus() {
+  const wishlist = selectedStatus() === STATUS_WISHLIST;
+
+  $("#price").required = !wishlist;
+  $("#priceLabel").textContent = wishlist ? "Estimated price" : "Price paid";
+  $("#priceHelp").textContent = wishlist ? "optional" : "required";
+
+  $("#wrapped").disabled = wishlist;
+
+  if (wishlist) {
+    $("#wrapped").checked = false;
+  }
+
+  $("#wrappedHelp").hidden = !wishlist;
+  $("#wrappedLabel").classList.toggle("is-disabled", wishlist);
+}
+
+// Wishlist: a blank price means no estimate (null), and 0 stays 0.
+// Purchased: a price of 0 or more is required. Returns { value } or { error }.
+function parseFormPrice(status, text) {
+  const trimmed = String(text ?? "").trim();
+
+  if (trimmed === "") {
+    return status === STATUS_WISHLIST
+      ? { value: null }
+      : { error: "Enter the price you paid." };
+  }
+
+  const value = Number(trimmed);
+
+  if (!Number.isFinite(value) || value < 0) {
+    return { error: "Enter a price of 0 or more." };
+  }
+
+  return { value };
+}
+
+// Status is shown as text, not by color alone.
+function statusBadgeHtml(purchase) {
+  return purchase.status === STATUS_WISHLIST
+    ? '<span class="badge badge-wishlist">Wishlist</span>'
+    : '<span class="badge badge-purchased">Purchased</span>';
+}
+
+// Wishlist shows an estimate or "No estimate". Purchased shows the price paid.
+function priceHtml(purchase) {
+  if (purchase.status !== STATUS_WISHLIST) {
+    return money(purchase.price);
+  }
+
+  return purchase.price === null
+    ? '<span class="no-estimate">No estimate</span>'
+    : `<span class="estimate">Estimate ${money(purchase.price)}</span>`;
+}
+
+// Wishlist items only. `attribute` is the delegation attribute of the list it appears in.
+function completeButtonHtml(purchase, attribute) {
+  if (purchase.status !== STATUS_WISHLIST) {
+    return "";
+  }
+
+  return `<button type="button" ${attribute} data-id="${esc(purchase.id)}" aria-label="Mark ${esc(purchase.item)} as purchased">Mark as purchased</button>`;
+}
+
+
 // ---------- Calculations (pure, unformatted, never stored) ----------
 
 const roundCents = (value) => Math.round(value * 100) / 100;
@@ -1004,7 +1081,7 @@ function render() {
         <br>
         <b>No matching purchases</b>
         <br>
-        Tap Add purchase to start tracking.
+        Tap Add Item to start tracking.
       </div>
     `;
   } else {
@@ -1028,10 +1105,11 @@ function render() {
             </div>
 
             <div class="price">
-              ${money(purchase.price)}
+              ${priceHtml(purchase)}
             </div>
 
             <div>
+              ${statusBadgeHtml(purchase)}
               <span class="badge">${esc(purchase.type)}</span>
 
               ${
@@ -1042,6 +1120,7 @@ function render() {
             </div>
 
             <div class="purchase-actions">
+              ${completeButtonHtml(purchase, 'data-action="complete"')}
               <button type="button" data-action="edit" data-id="${esc(purchase.id)}" aria-label="Edit ${esc(purchase.item)}">
                 Edit
               </button>
@@ -1218,9 +1297,10 @@ function purchaseItemHtml(purchase) {
         </div>
       </div>
 
-      <div class="price">${money(purchase.price)}</div>
+      <div class="price">${priceHtml(purchase)}</div>
 
       <div class="purchase-actions">
+        ${completeButtonHtml(purchase, 'data-detail-action="complete"')}
         <button type="button" data-detail-action="edit" data-id="${esc(purchase.id)}" aria-label="Edit ${esc(purchase.item)}">
           Edit
         </button>
@@ -1294,7 +1374,7 @@ function renderRecipientDetail() {
   if (summary.count === 0) {
     $("#recipientPurchases").innerHTML = `
       <p class="empty-note">
-        No purchases for ${esc(person.name)} yet. Use Add purchase on the main screen to add one.
+        No purchases for ${esc(person.name)} yet. Use Add Item on the main screen to add one.
       </p>
     `;
 
@@ -1329,7 +1409,7 @@ function closeRecipientDetail() {
 
 // Editing reuses the purchase form. The detail view closes while the form is open
 // and reopens for the same recipient afterwards.
-function editFromDetail(id, opener) {
+function editFromDetail(id, opener, options) {
   if (!state.purchases.some((purchase) => purchase.id === id)) {
     return;
   }
@@ -1338,7 +1418,7 @@ function editFromDetail(id, opener) {
 
   closeRecipientDetail();
 
-  editPurchase(id, opener);
+  editPurchase(id, opener, options);
 }
 
 $("#peopleCards").addEventListener("click", (event) => {
@@ -1366,6 +1446,8 @@ $("#recipientDialog").addEventListener("click", (event) => {
 
   if (button.dataset.detailAction === "edit") {
     editFromDetail(button.dataset.id, button);
+  } else if (button.dataset.detailAction === "complete") {
+    editFromDetail(button.dataset.id, button, { markPurchased: true });
   } else {
     deletePurchase(button.dataset.id);
 
@@ -1412,7 +1494,9 @@ function openAdd() {
 
   $("#editId").value = "";
 
-  $("#formTitle").textContent = "Add purchase";
+  $("#formTitle").textContent = "Add Item";
+
+  $("#saveBtn").textContent = "Save Item";
 
   $("#dateBought").value = localDateString();
 
@@ -1421,8 +1505,16 @@ function openAdd() {
   // Add Item never inherits a recipient from the list, search, or filters.
   $("#child").value = "";
 
+  updateFormForStatus();
+
   openDialog($("#purchaseDialog"), $("#addBtn"), $("#item"));
 }
+
+document.querySelectorAll('input[name="status"]').forEach((radio) => {
+  radio.addEventListener("change", updateFormForStatus);
+});
+
+updateFormForStatus();
 
 
 // Open Add Purchase
@@ -1453,6 +1545,8 @@ $("#purchaseList").addEventListener("click", (event) => {
 
   if (button.dataset.action === "edit") {
     editPurchase(button.dataset.id, button);
+  } else if (button.dataset.action === "complete") {
+    editPurchase(button.dataset.id, button, { markPurchased: true });
   } else if (button.dataset.action === "delete") {
     deletePurchase(button.dataset.id);
   }
@@ -1461,7 +1555,9 @@ $("#purchaseList").addEventListener("click", (event) => {
 
 // Edit an existing purchase
 
-window.editPurchase = (id, opener = null) => {
+// Opens the Add/Edit form for a purchase. markPurchased opens it as a completion:
+// the status becomes Purchased, and Price becomes required.
+window.editPurchase = (id, opener = null, { markPurchased = false } = {}) => {
 
   const purchase =
     state.purchases.find(
@@ -1472,48 +1568,49 @@ window.editPurchase = (id, opener = null) => {
     return;
   }
 
+  const status = markPurchased ? STATUS_PURCHASED : purchase.status;
 
-  $("#formTitle").textContent =
-    "Edit purchase";
+  $("#formTitle").textContent = markPurchased
+    ? "Mark as purchased"
+    : "Edit Item";
 
+  $("#saveBtn").textContent = markPurchased
+    ? "Save as purchased"
+    : "Save Changes";
 
   $("#editId").value =
     purchase.id;
 
-
   $("#dateBought").value =
     purchase.date;
-
 
   $("#item").value =
     purchase.item;
 
-
   $("#price").value =
-    purchase.price;
-
+    purchase.price === null ? "" : purchase.price;
 
   updateChildSelect();
-
 
   $("#child").value =
     purchase.recipientId;
 
-
   $("#type").value =
     purchase.type;
-
 
   $("#store").value =
     purchase.store || "";
 
+  setSelectedStatus(status);
 
   $("#wrapped").checked =
     Boolean(purchase.wrapped);
 
+  updateFormForStatus();
 
   openDialog($("#purchaseDialog"), opener, $("#item"));
 };
+
 
 
 // Delete purchase
@@ -1544,22 +1641,45 @@ window.deletePurchase = (id) => {
 $("#purchaseForm").addEventListener("submit", (event) => {
   event.preventDefault();
 
-  // The current form has no Status control yet. Edits keep the saved status, and new items are Purchased.
   const editedId = $("#editId").value;
   const existing = state.purchases.find((item) => item.id === editedId);
-  const status = existing ? existing.status : STATUS_PURCHASED;
+  const status = selectedStatus();
+  const price = parseFormPrice(status, $("#price").value);
+
+  if (price.error) {
+    alert(price.error);
+    return;
+  }
+
+  // Moving a purchase back to Wishlist removes it from spending, so it is confirmed first.
+  if (existing && existing.status === STATUS_PURCHASED && status === STATUS_WISHLIST) {
+    const confirmed = confirm(
+      "Move this item back to Wishlist? It will no longer count toward spending. Its price will be kept as an estimate."
+    );
+
+    if (!confirmed) {
+      return;
+    }
+  }
 
   const purchase = {
     id: editedId || crypto.randomUUID(),
     date: $("#dateBought").value,
     item: $("#item").value.trim(),
-    price: Number($("#price").value),
+    price: price.value,
     recipientId: $("#child").value,
     type: $("#type").value,
     store: $("#store").value.trim(),
     wrapped: status === STATUS_WISHLIST ? false : $("#wrapped").checked,
     status
   };
+
+  const problem = validateV4Purchase(purchase);
+
+  if (problem) {
+    alert(`This item could not be saved: ${problem}.`);
+    return;
+  }
 
   const existingIndex = state.purchases.findIndex(
     (item) => item.id === purchase.id
@@ -1573,7 +1693,7 @@ $("#purchaseForm").addEventListener("submit", (event) => {
 
   save();
   $("#purchaseDialog").close();
-  toast("Purchase saved");
+  toast("Item saved");
 });
 
 

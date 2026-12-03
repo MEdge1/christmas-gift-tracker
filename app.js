@@ -8,7 +8,7 @@
 // Storage key is unchanged from V2. See README "Data format".
 
 const KEY = "christmasTrackerV2";
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const RECOVERY_PREFIX = "christmasTrackerRecovery.";
 
 const newId = () => crypto.randomUUID();
@@ -240,6 +240,126 @@ function normalizeBoolean(value) {
 }
 
 
+// ---------- V4 status and price rules ----------
+
+// Schema 4 adds a status to every purchase. Only these two lowercase values are valid.
+// Migrated V2 and V3 purchases always become "purchased".
+const STATUS_PURCHASED = "purchased";
+const STATUS_WISHLIST = "wishlist";
+
+// Returns the status when it is valid, otherwise null. No case folding or aliases.
+function normalizeStatus(value) {
+  return value === STATUS_PURCHASED || value === STATUS_WISHLIST ? value : null;
+}
+
+// Purchased items need a finite price of 0 or more. Wishlist items may use null,
+// which means "no estimate". null is never stored as 0, and an explicit 0 is kept.
+// Returns an error message, or null when the price is valid for the status.
+function validatePriceForStatus(status, price) {
+  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
+    return null;
+  }
+
+  if (status === STATUS_WISHLIST && price === null) {
+    return null;
+  }
+
+  return status === STATUS_PURCHASED
+    ? "a purchased item needs a price of 0 or more"
+    : "a wishlist price must be 0 or more, or empty for no estimate";
+}
+
+// Strict validation for explicit V4 purchase records. Returns an error message, or null
+// when the record is valid. Malformed V4 records are rejected, never repaired. Repairs
+// apply only to V2 and V3 data, which goes through the migration path instead.
+function validateV4Purchase(raw) {
+  if (!isPlainObject(raw)) {
+    return "it is not an object";
+  }
+
+  if (typeof raw.id !== "string" || raw.id.trim() === "") {
+    return "the id is missing";
+  }
+
+  if (typeof raw.recipientId !== "string" || raw.recipientId.trim() === "") {
+    return "the recipient id is missing";
+  }
+
+  if (typeof raw.item !== "string" || raw.item.trim() === "") {
+    return "the item name is missing";
+  }
+
+  if (typeof raw.date !== "string" || parseCalendarDate(raw.date) !== raw.date) {
+    return "the date is not a valid YYYY-MM-DD date";
+  }
+
+  if (raw.type !== "Gift" && raw.type !== "Stocking") {
+    return "the type must be Gift or Stocking";
+  }
+
+  if (typeof raw.store !== "string") {
+    return "the store must be text";
+  }
+
+  if (typeof raw.wrapped !== "boolean") {
+    return "wrapped must be true or false";
+  }
+
+  const status = normalizeStatus(raw.status);
+
+  if (!status) {
+    return "status must be wishlist or purchased";
+  }
+
+  if (status === STATUS_WISHLIST && raw.wrapped) {
+    return "a wishlist item cannot be wrapped";
+  }
+
+  return validatePriceForStatus(status, raw.price);
+}
+
+
+// ---------- Calculations (pure, unformatted, never stored) ----------
+
+const roundCents = (value) => Math.round(value * 100) / 100;
+
+// Purchases for one recipient. Matches by recipientId only, never by name.
+function purchasesForRecipient(purchases, recipientId) {
+  return purchases.filter((purchase) => purchase.recipientId === recipientId);
+}
+
+// Spending counts Purchased items only. A non-finite price throws rather than counting as 0.
+function calculatePurchasedSpend(purchases) {
+  const total = purchases
+    .filter((purchase) => purchase.status === STATUS_PURCHASED)
+    .reduce((sum, purchase) => {
+      if (!Number.isFinite(purchase.price)) {
+        throw new Error("A purchased item has a price that is not a finite number.");
+      }
+
+      return sum + purchase.price;
+    }, 0);
+
+  return roundCents(total);
+}
+
+// Estimates for Wishlist items that have one. A null price is skipped, not added as 0.
+function calculateWishlistEstimate(purchases) {
+  const total = purchases
+    .filter((purchase) => purchase.status === STATUS_WISHLIST && purchase.price !== null)
+    .reduce((sum, purchase) => sum + purchase.price, 0);
+
+  return roundCents(total);
+}
+
+// Wishlist items with no estimate. An explicit 0 is an estimate, so it is not counted.
+function countWishlistWithoutEstimate(purchases) {
+  return purchases.filter(
+    (purchase) => purchase.status === STATUS_WISHLIST && purchase.price === null
+  ).length;
+}
+
+
 // ---------- Validation and migration ----------
 
 // Returns { ok: false, reason } or { ok: true, state, changed, wasCurrent, summary }.
@@ -265,8 +385,10 @@ function migrateState(data) {
     };
   }
 
+  // Accepted: no schemaVersion (V2), 3, and 4. Anything else is rejected.
   if (
     data.schemaVersion !== undefined &&
+    data.schemaVersion !== 3 &&
     data.schemaVersion !== SCHEMA_VERSION
   ) {
     return {
@@ -275,7 +397,23 @@ function migrateState(data) {
     };
   }
 
-  const wasCurrent = data.schemaVersion === SCHEMA_VERSION;
+  // V2 has no schemaVersion. V3 and V4 already store stable recipient IDs.
+  const sourceVersion = data.schemaVersion ?? 2;
+  const hasStableIds = sourceVersion >= 3;
+  const wasCurrent = sourceVersion === SCHEMA_VERSION;
+
+  if (wasCurrent) {
+    for (let index = 0; index < data.purchases.length; index++) {
+      const error = validateV4Purchase(data.purchases[index]);
+
+      if (error) {
+        return {
+          ok: false,
+          reason: `purchase ${index + 1} is invalid: ${error}`
+        };
+      }
+    }
+  }
 
   const issues = [];
 
@@ -308,7 +446,7 @@ function migrateState(data) {
 
     // V2 recipients have no IDs yet, so generating one is not a repair.
     if (!id) {
-      if (wasCurrent || raw.id !== undefined) {
+      if (hasStableIds || raw.id !== undefined) {
         problems.push("ID was invalid");
       }
 
@@ -398,7 +536,7 @@ function migrateState(data) {
       return;
     }
 
-    const price = parsePrice(raw.price);
+    const price = wasCurrent ? { value: raw.price } : parsePrice(raw.price);
 
     if (price.error) {
       note("Purchase", number, "skipped", price.error);
@@ -430,7 +568,7 @@ function migrateState(data) {
       typeof raw.id === "string" && raw.id.trim() !== "" ? raw.id : "";
 
     if (!id) {
-      if (wasCurrent || raw.id !== undefined) {
+      if (hasStableIds || raw.id !== undefined) {
         problems.push("ID was invalid");
       }
 
@@ -465,7 +603,7 @@ function migrateState(data) {
       problems.push("wrapped was invalid, set to No");
     }
 
-    const recipient = wasCurrent
+    const recipient = hasStableIds
       ? people.find((person) => person.id === raw.recipientId)
       : findByName(cleanText(raw.child));
 
@@ -493,7 +631,8 @@ function migrateState(data) {
       recipientId: owner.id,
       type,
       store,
-      wrapped
+      wrapped,
+      status: wasCurrent ? raw.status : STATUS_PURCHASED
     });
   });
 
@@ -526,6 +665,7 @@ function migrateState(data) {
     state: { schemaVersion: SCHEMA_VERSION, people, purchases },
     changed,
     wasCurrent,
+    sourceVersion,
     summary
   };
 }
@@ -594,7 +734,7 @@ function loadInitialState() {
     return { state: result.state, notice: null };
   }
 
-  if (!preserveRawValue(raw, result.wasCurrent ? "repair" : "v2-migration")) {
+  if (!preserveRawValue(raw, result.wasCurrent ? "repair" : `v${result.sourceVersion}-migration`)) {
     return {
       state: result.state,
       notice:
@@ -1404,15 +1544,21 @@ window.deletePurchase = (id) => {
 $("#purchaseForm").addEventListener("submit", (event) => {
   event.preventDefault();
 
+  // The current form has no Status control yet. Edits keep the saved status, and new items are Purchased.
+  const editedId = $("#editId").value;
+  const existing = state.purchases.find((item) => item.id === editedId);
+  const status = existing ? existing.status : STATUS_PURCHASED;
+
   const purchase = {
-    id: $("#editId").value || crypto.randomUUID(),
+    id: editedId || crypto.randomUUID(),
     date: $("#dateBought").value,
     item: $("#item").value.trim(),
     price: Number($("#price").value),
     recipientId: $("#child").value,
     type: $("#type").value,
     store: $("#store").value.trim(),
-    wrapped: $("#wrapped").checked
+    wrapped: status === STATUS_WISHLIST ? false : $("#wrapped").checked,
+    status
   };
 
   const existingIndex = state.purchases.findIndex(
@@ -1880,6 +2026,7 @@ $("#confirmImport").onclick = () => {
   const purchases = validRows.map(
     ({ valid, reasons, dateText, child, ...row }) => ({
       ...row,
+      status: STATUS_PURCHASED,
       recipientId: findOrAddRecipient(next.people, child).id
     })
   );
@@ -2155,8 +2302,8 @@ function backupSummaryText(result) {
     "Import this backup?",
     "",
     result.wasCurrent
-      ? "Schema version: 3 (current format)"
-      : "Schema version: 2 (older format, will be converted to version 3)",
+      ? `Schema version: ${SCHEMA_VERSION} (current format)`
+      : `Schema version: ${result.sourceVersion} (older format, will be converted to version ${SCHEMA_VERSION})`,
     `Recipients: ${result.state.people.length}`,
     `Purchases: ${result.state.purchases.length}`,
     `Repaired records: ${summary.repaired}`,

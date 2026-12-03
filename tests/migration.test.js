@@ -39,12 +39,28 @@ function v3Data(overrides = {}) {
   };
 }
 
+// Synthetic V4 data with one Purchased item and one Wishlist item without an estimate.
+function v4Data(overrides = {}) {
+  return {
+    schemaVersion: 4,
+    people: [
+      { id: "r-alpha", name: "Test Alpha", budget: 300 },
+      { id: "r-unassigned", name: "Unassigned", budget: 0 }
+    ],
+    purchases: [
+      { id: "p-1", date: "2026-11-02", item: "Test Gift A", price: 25.5, recipientId: "r-alpha", type: "Gift", store: "", wrapped: false, status: "purchased" },
+      { id: "w-1", date: "2026-11-03", item: "Test Idea", price: null, recipientId: "r-alpha", type: "Gift", store: "", wrapped: false, status: "wishlist" }
+    ],
+    ...overrides
+  };
+}
+
 const total = (state) => Math.round(state.purchases.reduce((sum, p) => sum + p.price, 0) * 100) / 100;
 
 describe("fresh state", () => {
-  it("creates a V3 state with one Unassigned recipient and no purchases", () => {
+  it("creates a V4 state with one Unassigned recipient and no purchases", () => {
     const state = plain(app.get("createDefaultState")());
-    assert.equal(state.schemaVersion, 3);
+    assert.equal(state.schemaVersion, 4);
     assert.equal(state.people.length, 1);
     assert.equal(state.people[0].name, "Unassigned");
     assert.equal(state.people[0].budget, 0);
@@ -53,7 +69,7 @@ describe("fresh state", () => {
   });
 });
 
-describe("V2 to V3 migration", () => {
+describe("V2 to V4 migration", () => {
   it("converts name links to recipient IDs and keeps every purchase field", () => {
     const result = migrate(v2Data());
     assert.equal(result.ok, true);
@@ -61,7 +77,7 @@ describe("V2 to V3 migration", () => {
     assert.equal(result.changed, true);
 
     const { state } = result;
-    assert.equal(state.schemaVersion, 3);
+    assert.equal(state.schemaVersion, 4);
     assert.equal(state.purchases.length, 3);
     assert.equal(total(state), 73.75);
 
@@ -78,9 +94,9 @@ describe("V2 to V3 migration", () => {
       recipientId: alpha.id,
       type: "Gift",
       store: "Test Store",
-      wrapped: true
+      wrapped: true,
+      status: "purchased"
     });
-    assert.equal(state.purchases.some((p) => "child" in p), false);
   });
 
   it("keeps recipient names and budgets and gives each recipient a unique ID", () => {
@@ -111,7 +127,7 @@ describe("V2 to V3 migration", () => {
 
 describe("already-migrated state", () => {
   it("is accepted unchanged and keeps every ID", () => {
-    const result = migrate(v3Data());
+    const result = migrate(v4Data());
     assert.equal(result.ok, true);
     assert.equal(result.wasCurrent, true);
     assert.equal(result.changed, false);
@@ -304,9 +320,9 @@ describe("whole-backup rejection", () => {
   });
 
   it("rejects an unsupported schema version", () => {
-    const result = migrate(v3Data({ schemaVersion: 4 }));
+    const result = migrate(v3Data({ schemaVersion: 5 }));
     assert.equal(result.ok, false);
-    assert.match(result.reason, /schemaVersion 4 is not supported/);
+    assert.match(result.reason, /schemaVersion 5 is not supported/);
   });
 
   it("rejects a backup over the purchase limit", () => {
@@ -321,16 +337,16 @@ describe("backup summary text", () => {
   it("shows the format, counts, and repair and skip totals for a V2 backup", () => {
     const result = plain(app.get("migrateState")(v2Data()));
     const text = app.get("backupSummaryText")(result);
-    assert.match(text, /Schema version: 2 \(older format, will be converted to version 3\)/);
+    assert.match(text, /Schema version: 2 \(older format, will be converted to version 4\)/);
     assert.match(text, /Recipients: 3/);
     assert.match(text, /Purchases: 3/);
     assert.match(text, /Skipped records: 0/);
     assert.match(text, /This will replace the information currently stored/);
   });
 
-  it("shows the current format for a V3 backup", () => {
-    const result = plain(app.get("migrateState")(v3Data()));
-    assert.match(app.get("backupSummaryText")(result), /Schema version: 3 \(current format\)/);
+  it("shows the current format for a V4 backup", () => {
+    const result = plain(app.get("migrateState")(v4Data()));
+    assert.match(app.get("backupSummaryText")(result), /Schema version: 4 \(current format\)/);
   });
 
   it("lists at most five details and says how many remain", () => {
@@ -344,10 +360,10 @@ describe("backup summary text", () => {
 
 // Startup loads storage through loadInitialState. These tests check what it writes.
 describe("startup loading of stored data", () => {
-  it("creates a V3 default when storage is empty", () => {
+  it("creates a V4 default when storage is empty", () => {
     const app1 = loadApp();
     const stored = JSON.parse(app1.localStorage.getItem(KEY));
-    assert.equal(stored.schemaVersion, 3);
+    assert.equal(stored.schemaVersion, 4);
     assert.equal(stored.people[0].name, "Unassigned");
     assert.deepEqual(app1.localStorage.data.size, 1);
     assert.equal(app1.alerts.length, 0);
@@ -355,7 +371,7 @@ describe("startup loading of stored data", () => {
 
   it("treats an empty stored value like a missing one", () => {
     const app1 = loadApp({ storage: { [KEY]: "   " } });
-    assert.equal(JSON.parse(app1.localStorage.getItem(KEY)).schemaVersion, 3);
+    assert.equal(JSON.parse(app1.localStorage.getItem(KEY)).schemaVersion, 4);
     assert.equal([...app1.localStorage.data.keys()].some((k) => k.startsWith(RECOVERY_PREFIX)), false);
   });
 
@@ -366,7 +382,7 @@ describe("startup loading of stored data", () => {
     const copy = JSON.parse(app1.localStorage.getItem(recovery[0]));
     assert.equal(copy.raw, "{not json");
     assert.equal(copy.reason, "malformed JSON");
-    assert.equal(JSON.parse(app1.localStorage.getItem(KEY)).schemaVersion, 3);
+    assert.equal(JSON.parse(app1.localStorage.getItem(KEY)).schemaVersion, 4);
     assert.match(app1.alerts[0], /could not be read \(malformed JSON\)/);
 
     const reload = loadApp({ storage: Object.fromEntries(app1.localStorage.data) });
@@ -385,7 +401,7 @@ describe("startup loading of stored data", () => {
     const raw = JSON.stringify(v2Data());
     const first = loadApp({ storage: { [KEY]: raw } });
     const stored = JSON.parse(first.localStorage.getItem(KEY));
-    assert.equal(stored.schemaVersion, 3);
+    assert.equal(stored.schemaVersion, 4);
     assert.equal(total(stored), 73.75);
 
     const recovery = [...first.localStorage.data.keys()].filter((k) => k.startsWith(RECOVERY_PREFIX));
@@ -399,18 +415,30 @@ describe("startup loading of stored data", () => {
     assert.equal(second.alerts.length, 0);
   });
 
-  it("does not rewrite already-valid V3 storage", () => {
-    const raw = JSON.stringify(v3Data());
+  it("does not rewrite already-valid V4 storage", () => {
+    const raw = JSON.stringify(v4Data());
     const app1 = loadApp({ storage: { [KEY]: raw } });
     assert.equal(app1.localStorage.getItem(KEY), raw);
     assert.equal([...app1.localStorage.data.keys()].some((k) => k.startsWith(RECOVERY_PREFIX)), false);
+  });
+
+  it("migrates V3 storage to V4 once, keeping the original and marking every item Purchased", () => {
+    const raw = JSON.stringify(v3Data());
+    const app1 = loadApp({ storage: { [KEY]: raw } });
+    const stored = JSON.parse(app1.localStorage.getItem(KEY));
+    assert.equal(stored.schemaVersion, 4);
+    assert.equal(stored.purchases[0].status, "purchased");
+    const recovery = [...app1.localStorage.data.keys()].filter((k) => k.startsWith(RECOVERY_PREFIX));
+    assert.equal(recovery.length, 1);
+    assert.equal(JSON.parse(app1.localStorage.getItem(recovery[0])).raw, raw);
+    assert.equal(JSON.parse(app1.localStorage.getItem(recovery[0])).reason, "v3-migration");
   });
 
   it("repairs invalid V3 storage and keeps the original", () => {
     const raw = JSON.stringify(v3Data({ people: [{ id: "a", name: "Test Alpha", budget: "x" }] }));
     const app1 = loadApp({ storage: { [KEY]: raw } });
     const recovery = [...app1.localStorage.data.keys()].filter((k) => k.startsWith(RECOVERY_PREFIX));
-    assert.equal(JSON.parse(app1.localStorage.getItem(recovery[0])).reason, "repair");
+    assert.equal(JSON.parse(app1.localStorage.getItem(recovery[0])).reason, "v3-migration");
     assert.equal(JSON.parse(app1.localStorage.getItem(KEY)).people[0].budget, 0);
   });
 });

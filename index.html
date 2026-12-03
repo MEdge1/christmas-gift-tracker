@@ -155,12 +155,28 @@
 
       </div>
 
-      <input
-        id="search"
-        type="search"
-        aria-label="Search purchases by item, recipient, or store"
-        placeholder="Search items or children"
-      >
+      <div class="search-box" role="search">
+        <label for="search" class="search-label">Search</label>
+        <div class="search-row">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            id="search"
+            type="search"
+            autocomplete="off"
+            enterkeyhint="search"
+            placeholder="Search items, recipients, or stores"
+          >
+          <button
+            id="clearSearchBtn"
+            type="button"
+            class="secondary search-clear"
+            hidden
+          >
+            Clear
+          </button>
+        </div>
+        <p id="searchStatus" class="search-status" role="status" aria-live="polite"></p>
+      </div>
 
       <div id="purchaseList"></div>
 
@@ -295,7 +311,9 @@
         <select
           id="child"
           required
-        ></select>
+        >
+          <option value="">Select child...</option>
+        </select>
       </label>
 
 

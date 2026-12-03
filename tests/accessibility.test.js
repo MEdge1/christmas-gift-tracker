@@ -38,8 +38,9 @@ describe("markup structure", () => {
     }
   });
 
-  it("gives the search field an accessible label", () => {
-    assert.match(html, /<input[^>]*id="search"[^>]*aria-label="[^"]+"/);
+  it("gives the search field a visible, associated label", () => {
+    assert.match(html, /<label for="search"[^>]*>\s*Search\s*<\/label>/);
+    assert.match(html, /<input[^>]*id="search"[^>]*type="search"/);
   });
 
   it("gives every icon-only or empty button an accessible name", () => {

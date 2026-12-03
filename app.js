@@ -761,7 +761,8 @@ function localDateString(date = new Date()) {
 // ============================================================
 
 function render() {
-  const query = $("#search").value.toLowerCase();
+  const rawQuery = $("#search").value;
+  const query = rawQuery.toLowerCase();
 
   const shownPurchases = state.purchases.filter((purchase) => {
     const matchesFilter =
@@ -772,6 +773,8 @@ function render() {
 
     return matchesFilter && searchableText.includes(query);
   });
+
+  updateSearchStatus(rawQuery, shownPurchases.length);
 
   const total = state.purchases.reduce(
     (sum, purchase) => sum + Number(purchase.price),
@@ -920,19 +923,40 @@ function render() {
 }
 
 
+// Search status and Clear button. The text is UI state only and is never saved.
+function updateSearchStatus(rawQuery, matchCount) {
+  const text = rawQuery.trim();
+  const status = $("#searchStatus");
+
+  $("#clearSearchBtn").hidden = rawQuery === "";
+
+  if (!text) {
+    status.textContent = "";
+    return;
+  }
+
+  status.textContent = matchCount
+    ? `Search results for “${text}” · ${matchCount} ${matchCount === 1 ? "item" : "items"}`
+    : `No items found for “${text}”`;
+}
+
+
 // ============================================================
 // Child selector
 // ============================================================
 
+// The first option is a blank placeholder, so no recipient is selected by default.
 function updateChildSelect() {
   const currentValue = $("#child").value;
 
-  $("#child").innerHTML = state.people
-    .map(
-      (person) =>
-        `<option value="${esc(person.id)}">${esc(person.name)}</option>`
-    )
-    .join("");
+  $("#child").innerHTML =
+    `<option value="">Select child...</option>` +
+    state.people
+      .map(
+        (person) =>
+          `<option value="${esc(person.id)}">${esc(person.name)}</option>`
+      )
+      .join("");
 
   const optionExists = [...$("#child").options].some(
     (option) => option.value === currentValue
@@ -1256,6 +1280,9 @@ function openAdd() {
   $("#dateBought").value = localDateString();
 
   updateChildSelect();
+
+  // Add Item never inherits a recipient from the list, search, or filters.
+  $("#child").value = "";
 
   openDialog($("#purchaseDialog"), $("#addBtn"), $("#item"));
 }
@@ -2055,6 +2082,12 @@ $("#manualForm").addEventListener("submit", (event) => {
 // ============================================================
 
 $("#search").oninput = render;
+
+$("#clearSearchBtn").addEventListener("click", () => {
+  $("#search").value = "";
+  render();
+  $("#search").focus();
+});
 
 document.querySelectorAll(".chip[data-filter]").forEach((button) => {
   button.onclick = () => {

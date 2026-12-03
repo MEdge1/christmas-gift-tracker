@@ -586,8 +586,18 @@ function migrateState(data) {
   const wasCurrent = sourceVersion === SCHEMA_VERSION;
 
   if (wasCurrent) {
+    // An explicit V4 purchase must point at a recipient in the same backup.
+    // Unlike V2 and V3, it is not reassigned to Unassigned.
+    const recipientIds = new Set(
+      data.people.filter(isPlainObject).map((person) => person.id)
+    );
+
     for (let index = 0; index < data.purchases.length; index++) {
-      const error = validateV4Purchase(data.purchases[index]);
+      const error =
+        validateV4Purchase(data.purchases[index]) ??
+        (recipientIds.has(data.purchases[index].recipientId)
+          ? null
+          : "its recipient is not in this backup");
 
       if (error) {
         return {
@@ -2587,8 +2597,13 @@ $("#settingsBtn").onclick = () => {
 // Export backup
 // ------------------------------------------------------------
 
+// Serializes only the stored V4 state: schemaVersion, people, and purchases.
+function exportBackupText() {
+  return JSON.stringify(state, null, 2);
+}
+
 $("#exportBtn").onclick = () => {
-  const backup = JSON.stringify(state, null, 2);
+  const backup = exportBackupText();
 
   const blob = new Blob([backup], {
     type: "application/json"
@@ -2657,24 +2672,10 @@ $("#backupFileInput").addEventListener("change", async (event) => {
       return;
     }
 
-    const current = localStorage.getItem(KEY);
+    const replaced = replaceWithBackup(result);
 
-    if (current !== null && !preserveRawValue(current, "before-backup-import")) {
-      throw new ImportError(
-        "A recovery copy of the current data could not be saved, so the import was cancelled. Nothing was changed."
-      );
-    }
-
-    const previous = state;
-
-    state = result.state;
-
-    if (!writeStoredState(state)) {
-      state = previous;
-
-      throw new ImportError(
-        "The backup could not be saved in this browser, so nothing was changed. Free up browser storage and try again."
-      );
+    if (!replaced.ok) {
+      throw new ImportError(replaced.message);
     }
 
     render();
@@ -2702,6 +2703,38 @@ $("#backupFileInput").addEventListener("change", async (event) => {
     input.value = "";
   }
 });
+
+
+// Replaces the active state with a validated backup. Order: copy the current raw value to a
+// recovery record, verify it, then write the replacement. If the recovery copy cannot be
+// verified, nothing is written. If the write fails, the previous state is restored in memory.
+function replaceWithBackup(result) {
+  const current = localStorage.getItem(KEY);
+
+  if (current !== null && !preserveRawValue(current, "before-backup-import")) {
+    return {
+      ok: false,
+      message:
+        "A recovery copy of the current data could not be saved, so the import was cancelled. Nothing was changed."
+    };
+  }
+
+  const previous = state;
+
+  state = result.state;
+
+  if (!writeStoredState(state)) {
+    state = previous;
+
+    return {
+      ok: false,
+      message:
+        "The backup could not be saved in this browser, so nothing was changed. Free up browser storage and try again."
+    };
+  }
+
+  return { ok: true };
+}
 
 
 // Text for the confirmation dialog. Lists counts and record numbers only, never record contents.

@@ -79,16 +79,17 @@ describe("markup structure", () => {
 
   it("marks filter chips with their pressed state", () => {
     const chips = [...html.matchAll(/<button[^>]*class="chip(?: active)?"[^>]*>/g)];
-    assert.equal(chips.length, 3);
+    assert.equal(chips.length, 6, "three Status and three Category chips");
     for (const [chip] of chips) {
       assert.match(chip, /aria-pressed="(true|false)"/);
     }
   });
 
-  it("makes the dashboard filter handler target only dashboard chips", () => {
+  it("gives each dashboard filter group its own handler, so detail chips are not hijacked", () => {
     // Detail-view chips also use the .chip class. A broad selector would hijack them.
     assert.doesNotMatch(js, /querySelectorAll\("\.chip"\)/);
-    assert.match(js, /querySelectorAll\("\.chip\[data-filter\]"\)/);
+    assert.match(js, /\$\("#statusFilters"\)\.addEventListener/);
+    assert.match(js, /\$\("#categoryFilters"\)\.addEventListener/);
   });
 
   it("announces status and import feedback in live regions", () => {

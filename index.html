@@ -68,51 +68,64 @@
     <section class="summary card">
 
       <div>
-        <span>Total spent</span>
+        <span>Purchased</span>
         <strong id="totalSpent">$0.00</strong>
+        <small id="purchasedCount">0 items</small>
       </div>
 
       <div>
-        <span>Purchases</span>
-        <strong id="purchaseCount">0</strong>
+        <span>Wishlist estimate</span>
+        <strong id="wishlistEstimate">None yet</strong>
+        <small id="wishlistDetail">No Wishlist items yet</small>
       </div>
 
     </section>
 
 
-    <section
-      class="filters"
-      aria-label="Purchase filters"
-    >
+    <div class="filter-groups">
 
-      <button
-        class="chip active"
-        type="button"
-        data-filter="all"
-        aria-pressed="true"
-      >
-        <span aria-hidden="true">🎁</span> <span id="allCount">0</span> All
-      </button>
+      <fieldset class="filter-group">
+        <legend>Status</legend>
 
-      <button
-        class="chip"
-        type="button"
-        data-filter="Stocking"
-        aria-pressed="false"
-      >
-        <span aria-hidden="true">🧦</span> <span id="stockCount">0</span> Stocking
-      </button>
+        <div class="filters" id="statusFilters">
 
-      <button
-        class="chip"
-        type="button"
-        data-filter="Gift"
-        aria-pressed="false"
-      >
-        <span aria-hidden="true">🎄</span> <span id="giftCount">0</span> Gifts
-      </button>
+          <button class="chip" type="button" data-status-filter="all" aria-pressed="true" aria-label="All statuses">
+            All <span id="statusAllCount">0</span>
+          </button>
 
-    </section>
+          <button class="chip" type="button" data-status-filter="wishlist" aria-pressed="false" aria-label="Wishlist items">
+            Wishlist <span id="statusWishlistCount">0</span>
+          </button>
+
+          <button class="chip" type="button" data-status-filter="purchased" aria-pressed="false" aria-label="Purchased items">
+            Purchased <span id="statusPurchasedCount">0</span>
+          </button>
+
+        </div>
+      </fieldset>
+
+      <fieldset class="filter-group">
+        <legend>Category</legend>
+
+        <div class="filters" id="categoryFilters">
+
+          <button class="chip" type="button" data-category-filter="all" aria-pressed="true" aria-label="All categories">
+            All <span id="categoryAllCount">0</span>
+          </button>
+
+          <button class="chip" type="button" data-category-filter="Gift" aria-pressed="false" aria-label="Gifts">
+            <span aria-hidden="true">🎄</span> Gifts <span id="categoryGiftCount">0</span>
+          </button>
+
+          <button class="chip" type="button" data-category-filter="Stocking" aria-pressed="false" aria-label="Stocking">
+            <span aria-hidden="true">🧦</span> Stocking <span id="categoryStockingCount">0</span>
+          </button>
+
+        </div>
+      </fieldset>
+
+    </div>
+
 
 
     <section>
@@ -398,30 +411,75 @@
 
       </div>
 
-      <p class="recipient-total">
-        <span>Total spent</span>
-        <strong id="recipientTotal">$0.00</strong>
-      </p>
+      <div class="recipient-summary">
 
-      <div class="chip-row" role="group" aria-label="Show purchases by category">
+        <p class="recipient-total">
+          <span>Purchased spent</span>
+          <strong id="recipientTotal">$0.00</strong>
+          <small id="recipientPurchasedCount">0 items</small>
+        </p>
 
-        <button type="button" class="chip detail-chip" data-detail-filter="all" aria-pressed="true">
-          <span>All</span>
-          <strong id="detailAllTotal">$0.00</strong>
-          <span id="detailAllCount">0 items</span>
-        </button>
+        <p class="recipient-total">
+          <span>Wishlist estimate</span>
+          <strong id="recipientWishlistEstimate">None yet</strong>
+          <small id="recipientWishlistDetail">No Wishlist items yet</small>
+        </p>
 
-        <button type="button" class="chip detail-chip" data-detail-filter="Stocking" aria-pressed="false">
-          <span>Stocking</span>
-          <strong id="detailStockingTotal">$0.00</strong>
-          <span id="detailStockingCount">0 items</span>
-        </button>
-
-        <button type="button" class="chip detail-chip" data-detail-filter="Gift" aria-pressed="false">
+        <p class="recipient-breakdown">
           <span>Gifts</span>
-          <strong id="detailGiftTotal">$0.00</strong>
-          <span id="detailGiftCount">0 items</span>
-        </button>
+          <strong id="recipientGiftTotal">$0.00</strong>
+          <small id="recipientGiftCount">0 items</small>
+        </p>
+
+        <p class="recipient-breakdown">
+          <span>Stocking</span>
+          <strong id="recipientStockingTotal">$0.00</strong>
+          <small id="recipientStockingCount">0 items</small>
+        </p>
+
+      </div>
+
+      <div class="filter-groups">
+
+        <fieldset class="filter-group">
+          <legend>Status</legend>
+
+          <div class="chip-row" id="detailStatusFilters">
+
+            <button type="button" class="chip detail-chip" data-detail-status="all" aria-pressed="true" aria-label="All statuses">
+              All <span id="detailStatusAllCount">0</span>
+            </button>
+
+            <button type="button" class="chip detail-chip" data-detail-status="wishlist" aria-pressed="false" aria-label="Wishlist items">
+              Wishlist <span id="detailStatusWishlistCount">0</span>
+            </button>
+
+            <button type="button" class="chip detail-chip" data-detail-status="purchased" aria-pressed="false" aria-label="Purchased items">
+              Purchased <span id="detailStatusPurchasedCount">0</span>
+            </button>
+
+          </div>
+        </fieldset>
+
+        <fieldset class="filter-group">
+          <legend>Category</legend>
+
+          <div class="chip-row" id="detailCategoryFilters">
+
+            <button type="button" class="chip detail-chip" data-detail-category="all" aria-pressed="true" aria-label="All categories">
+              All <span id="detailCategoryAllCount">0</span>
+            </button>
+
+            <button type="button" class="chip detail-chip" data-detail-category="Gift" aria-pressed="false" aria-label="Gifts">
+              Gifts <span id="detailCategoryGiftCount">0</span>
+            </button>
+
+            <button type="button" class="chip detail-chip" data-detail-category="Stocking" aria-pressed="false" aria-label="Stocking">
+              Stocking <span id="detailCategoryStockingCount">0</span>
+            </button>
+
+          </div>
+        </fieldset>
 
       </div>
 

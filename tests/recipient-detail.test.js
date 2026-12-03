@@ -3,16 +3,38 @@ const assert = require("node:assert/strict");
 const { loadApp, plain } = require("./support/app-harness");
 
 const app = loadApp();
-const recipientSummary = app.get("recipientSummary");
+
+// Per-recipient totals under the names this file has always used. Only Purchased items count.
+const recipientSummary = (purchases, recipientId) => {
+  const s = app.get("summarizePurchases")(purchases.filter((p) => p.recipientId === recipientId));
+
+  return {
+    total: s.purchasedSpend,
+    count: s.purchasedCount,
+    stockingTotal: s.purchasedStockingSpend,
+    stockingCount: s.purchasedStockingCount,
+    giftTotal: s.purchasedGiftSpend,
+    giftCount: s.purchasedGiftCount
+  };
+};
 
 const ALPHA = "recipient-alpha";
 const BETA = "recipient-beta";
 
 function purchase(recipientId, type, price, id = `${recipientId}-${type}-${price}`) {
-  return { id, date: "2026-11-20", item: "Test Item", price, recipientId, type, store: "", wrapped: false };
+  return { id, date: "2026-11-20", item: "Test Item", price, recipientId, type, store: "", wrapped: false, status: "purchased" };
 }
 
 describe("recipientSummary", () => {
+  it("never counts a Wishlist item toward spending, even with a price", () => {
+    const wish = { ...purchase(ALPHA, "Gift", 80), status: "wishlist", wrapped: false };
+    const summary = recipientSummary([purchase(ALPHA, "Gift", 20), wish], ALPHA);
+
+    assert.equal(summary.total, 20);
+    assert.equal(summary.count, 1);
+    assert.equal(summary.giftTotal, 20);
+  });
+
   it("returns zeros for a recipient with no purchases", () => {
     assert.deepEqual(plain(recipientSummary([], ALPHA)), {
       total: 0,

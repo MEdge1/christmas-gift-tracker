@@ -437,6 +437,112 @@ function countWishlistWithoutEstimate(purchases) {
 }
 
 
+// ---------- Dashboard, filter, and summary helpers (pure) ----------
+
+const STATUS_FILTERS = ["all", STATUS_WISHLIST, STATUS_PURCHASED];
+const CATEGORY_FILTERS = ["all", "Gift", "Stocking"];
+
+const STATUS_LABELS = {
+  [STATUS_WISHLIST]: "Wishlist",
+  [STATUS_PURCHASED]: "Purchased"
+};
+
+const CATEGORY_LABELS = { Gift: "Gifts", Stocking: "Stocking" };
+
+// Totals for a list of purchases. Only Purchased fields are spending. Wishlist fields
+// are planning information and never feed spending or budget progress.
+function summarizePurchases(purchases) {
+  const purchased = purchases.filter((purchase) => purchase.status === STATUS_PURCHASED);
+  const gifts = purchased.filter((purchase) => purchase.type === "Gift");
+  const stocking = purchased.filter((purchase) => purchase.type === "Stocking");
+  const wishlistCount = purchases.length - purchased.length;
+
+  return {
+    purchasedSpend: calculatePurchasedSpend(purchases),
+    purchasedCount: purchased.length,
+    purchasedGiftSpend: calculatePurchasedSpend(gifts),
+    purchasedGiftCount: gifts.length,
+    purchasedStockingSpend: calculatePurchasedSpend(stocking),
+    purchasedStockingCount: stocking.length,
+    wishlistCount,
+    wishlistEstimate: calculateWishlistEstimate(purchases),
+    wishlistWithoutEstimate: countWishlistWithoutEstimate(purchases)
+  };
+}
+
+// Budget progress uses Purchased spend only, so Wishlist estimates never make a recipient
+// look over budget.
+function budgetProgress(budget, purchasedSpend) {
+  return {
+    remaining: roundCents(budget - purchasedSpend),
+    over: budget > 0 && purchasedSpend > budget,
+    percent: budget > 0 ? Math.min(100, (purchasedSpend / budget) * 100) : 0
+  };
+}
+
+// Searchable text. Category and status words are searchable, so "wishlist" or "gifts" match.
+function searchableText(purchase, recipientName) {
+  const category = purchase.type === "Gift" ? "gift gifts" : "stocking stockings";
+
+  return `${purchase.item} ${recipientName} ${purchase.store} ${category} ${STATUS_LABELS[purchase.status]}`.toLowerCase();
+}
+
+// Order: status, then category, then search. Each group only narrows; none resets another.
+function filterPurchases(purchases, { status = "all", category = "all", query = "", recipientNameOf }) {
+  const wanted = query.trim().toLowerCase();
+
+  return purchases.filter(
+    (purchase) =>
+      (status === "all" || purchase.status === status) &&
+      (category === "all" || purchase.type === category) &&
+      (wanted === "" || searchableText(purchase, recipientNameOf(purchase.recipientId)).includes(wanted))
+  );
+}
+
+// Words for the active filters, for example ["Wishlist", "Gifts"].
+function filterLabels(status, category) {
+  return [STATUS_LABELS[status], CATEGORY_LABELS[category]].filter(Boolean);
+}
+
+// Empty-state text. It names the active filters. With no query and no items in the filtered
+// base set, it says "yet" rather than "found".
+function emptyStateText({ query = "", status = "all", category = "all", anyInFilterBase }) {
+  const wanted = query.trim();
+  const noun = category === "all" ? "items" : category === "Gift" ? "gifts" : "stocking items";
+  const base = [STATUS_LABELS[status], noun].filter(Boolean).join(" ");
+
+  if (!wanted && !anyInFilterBase) {
+    return `No ${base} yet`;
+  }
+
+  return `No ${base} found${wanted ? ` for “${wanted}”` : ""}`;
+}
+
+// Results line for search and filters. Returns "" when nothing is active.
+function resultsStatusText({ query = "", status = "all", category = "all", count, anyInFilterBase }) {
+  if (count === 0) {
+    return emptyStateText({ query, status, category, anyInFilterBase });
+  }
+
+  const wanted = query.trim();
+  const labels = filterLabels(status, category);
+
+  if (!wanted && labels.length === 0) {
+    return "";
+  }
+
+  const parts = [];
+
+  if (wanted) {
+    parts.push(`Search results for “${wanted}”`);
+  }
+
+  parts.push(...labels, `${count} ${count === 1 ? "item" : "items"}`);
+
+  return parts.join(" · ");
+}
+
+
 // ---------- Validation and migration ----------
 
 // Returns { ok: false, reason } or { ok: true, state, changed, wasCurrent, summary }.
@@ -885,7 +991,8 @@ let state = startup.state;
 // In-memory only: the open recipient detail view. Never written to localStorage.
 let detailState = null;
 
-let filter = "all";
+let statusFilter = "all";
+let categoryFilter = "all";
 let pendingImport = [];
 
 
@@ -942,26 +1049,6 @@ function recipientName(recipientId) {
 }
 
 
-// Totals for one recipient, derived only from the purchases passed in. Matches by
-// recipientId, never by name.
-function recipientSummary(purchases, recipientId) {
-  const mine = purchases.filter((purchase) => purchase.recipientId === recipientId);
-  const stocking = mine.filter((purchase) => purchase.type === "Stocking");
-  const gifts = mine.filter((purchase) => purchase.type === "Gift");
-
-  const sumPrices = (list) =>
-    // Rounded to cents so floating-point drift does not show up in totals.
-    Math.round(list.reduce((sum, purchase) => sum + Number(purchase.price), 0) * 100) / 100;
-
-  return {
-    total: sumPrices(mine),
-    count: mine.length,
-    stockingTotal: sumPrices(stocking),
-    stockingCount: stocking.length,
-    giftTotal: sumPrices(gifts),
-    giftCount: gifts.length
-  };
-}
 
 
 // Local calendar date as YYYY-MM-DD. toISOString() would use UTC instead.
@@ -979,86 +1066,79 @@ function localDateString(date = new Date()) {
 
 function render() {
   const rawQuery = $("#search").value;
-  const query = rawQuery.toLowerCase();
 
-  const shownPurchases = state.purchases.filter((purchase) => {
-    const matchesFilter =
-      filter === "all" || purchase.type === filter;
+  const summary = summarizePurchases(state.purchases);
 
-    const searchableText =
-      `${purchase.item} ${recipientName(purchase.recipientId)} ${purchase.store}`.toLowerCase();
+  const filterOptions = { status: statusFilter, category: categoryFilter, recipientNameOf: recipientName };
 
-    return matchesFilter && searchableText.includes(query);
-  });
+  const anyInFilterBase = filterPurchases(state.purchases, filterOptions).length > 0;
 
-  updateSearchStatus(rawQuery, shownPurchases.length);
+  const shownPurchases = filterPurchases(state.purchases, { ...filterOptions, query: rawQuery });
 
-  const total = state.purchases.reduce(
-    (sum, purchase) => sum + Number(purchase.price),
-    0
-  );
+  updateSearchStatus(rawQuery, shownPurchases.length, anyInFilterBase);
 
-  $("#totalSpent").textContent = money(total);
-  $("#purchaseCount").textContent = state.purchases.length;
+  // Purchased spending is the primary total. Wishlist is planning information only.
+  $("#totalSpent").textContent = money(summary.purchasedSpend);
+  $("#purchasedCount").textContent = itemLabel(summary.purchasedCount);
 
-  $("#allCount").textContent = state.purchases.length;
+  const wishlist = wishlistView(summary);
+  $("#wishlistEstimate").textContent = wishlist.value;
+  $("#wishlistDetail").textContent = [wishlist.items, wishlist.missing].filter(Boolean).join(" · ");
 
-  $("#stockCount").textContent = state.purchases.filter(
-    (purchase) => purchase.type === "Stocking"
-  ).length;
+  $("#statusAllCount").textContent = state.purchases.length;
+  $("#statusWishlistCount").textContent = summary.wishlistCount;
+  $("#statusPurchasedCount").textContent = summary.purchasedCount;
 
-  $("#giftCount").textContent = state.purchases.filter(
-    (purchase) => purchase.type === "Gift"
-  ).length;
+  $("#categoryAllCount").textContent = state.purchases.length;
+  $("#categoryGiftCount").textContent = state.purchases.filter((p) => p.type === "Gift").length;
+  $("#categoryStockingCount").textContent = state.purchases.filter((p) => p.type === "Stocking").length;
+
+  syncFilterButtons();
 
 
   // ---------- Child cards ----------
 
   $("#peopleCards").innerHTML = state.people
     .map((person) => {
-      const personPurchases = state.purchases.filter(
-        (purchase) => purchase.recipientId === person.id
-      );
+      const personPurchases = purchasesForRecipient(state.purchases, person.id);
+      const personSummary = summarizePurchases(personPurchases);
+      const spent = personSummary.purchasedSpend;
+      const progress = budgetProgress(person.budget, spent);
+      const percent = progress.percent;
+      const over = progress.over;
 
-      const spent = personPurchases.reduce(
-        (sum, purchase) => sum + Number(purchase.price),
-        0
-      );
-
-      const percent = person.budget
-        ? Math.min(100, (spent / person.budget) * 100)
-        : 0;
-
-      // Overspending is stated in words, not only by the colour of the bar.
-      const over = person.budget > 0 && spent > person.budget;
-
+      // Budget text is based on Purchased spend only. Overspending is stated in words.
       const footer = person.budget
         ? over
-          ? `Over budget by ${money(spent - person.budget)} of ${money(person.budget)}`
-          : `${money(person.budget - spent)} left of ${money(person.budget)}`
-        : `${personPurchases.length} items`;
+          ? `Over budget by ${money(-progress.remaining)} of ${money(person.budget)}`
+          : `${money(progress.remaining)} left of ${money(person.budget)}`
+        : `${itemLabel(personSummary.purchasedCount)} purchased`;
 
       const progressAttributes = person.budget
         ? `role="progressbar" aria-label="Budget used for ${esc(person.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(percent)}" aria-valuetext="${esc(footer)}"`
         : "";
 
+      const wishlistLine = wishlistCardText(personSummary);
+
       return `
         <article class="person-card">
           <h3 class="person-name">${esc(person.name)}</h3>
           <span class="spent">${money(spent)}</span>
+          <span class="visually-hidden" id="person-spent-${esc(person.id)}">Purchased ${money(spent)}.</span>
 
           <div class="progress" ${progressAttributes}>
             <i style="width:${percent}%"></i>
           </div>
 
           <small id="person-status-${esc(person.id)}">${footer}</small>
+          ${wishlistLine ? `<small class="wishlist-line" id="person-wish-${esc(person.id)}">${esc(wishlistLine)}</small>` : ""}
 
           <button
             type="button"
             class="person-open"
             data-recipient-open="${esc(person.id)}"
             aria-label="View purchases for ${esc(person.name)}"
-            aria-describedby="person-status-${esc(person.id)}"
+            aria-describedby="person-spent-${esc(person.id)} person-status-${esc(person.id)}${wishlistLine ? ` person-wish-${esc(person.id)}` : ""}"
           ></button>
 
           <span class="chevron" aria-hidden="true">›</span>
@@ -1079,9 +1159,8 @@ function render() {
       <div class="empty">
         <span aria-hidden="true">🎄</span>
         <br>
-        <b>No matching purchases</b>
-        <br>
-        Tap Add Item to start tracking.
+        <b>${esc(emptyStateText({ query: rawQuery, status: statusFilter, category: categoryFilter, anyInFilterBase }))}</b>
+        ${state.purchases.length ? "" : "<br>Tap Add Item to start tracking."}
       </div>
     `;
   } else {
@@ -1143,20 +1222,74 @@ function render() {
 
 
 // Search status and Clear button. The text is UI state only and is never saved.
-function updateSearchStatus(rawQuery, matchCount) {
-  const text = rawQuery.trim();
-  const status = $("#searchStatus");
-
+function updateSearchStatus(rawQuery, matchCount, anyInFilterBase) {
   $("#clearSearchBtn").hidden = rawQuery === "";
 
-  if (!text) {
-    status.textContent = "";
-    return;
+  $("#searchStatus").textContent = resultsStatusText({
+    query: rawQuery,
+    status: statusFilter,
+    category: categoryFilter,
+    count: matchCount,
+    anyInFilterBase
+  });
+}
+
+// Wishlist wording. A null price is never shown as $0. Explicit $0 estimates are real estimates.
+function wishlistView(summary) {
+  const count = summary.wishlistCount;
+  const missing = summary.wishlistWithoutEstimate;
+
+  if (count === 0) {
+    return { value: "None yet", items: "No Wishlist items yet", missing: "" };
   }
 
-  status.textContent = matchCount
-    ? `Search results for “${text}” · ${matchCount} ${matchCount === 1 ? "item" : "items"}`
-    : `No items found for “${text}”`;
+  if (missing === count) {
+    return { value: "No estimates yet", items: itemLabel(count), missing: "" };
+  }
+
+  return {
+    value: money(summary.wishlistEstimate) + (missing ? "+" : ""),
+    items: itemLabel(count),
+    missing: missing ? `${missing} without estimate${missing === 1 ? "" : "s"}` : ""
+  };
+}
+
+// One short line for a recipient card. Returns "" when there are no Wishlist items.
+function wishlistCardText(summary) {
+  if (summary.wishlistCount === 0) {
+    return "";
+  }
+
+  const missing = summary.wishlistWithoutEstimate;
+  const parts = [`Wishlist: ${itemLabel(summary.wishlistCount)}`];
+
+  if (missing === summary.wishlistCount) {
+    parts.push("no estimates yet");
+  } else {
+    parts.push(`~${money(summary.wishlistEstimate)} estimated`);
+
+    if (missing) {
+      parts.push(`${missing} without estimate${missing === 1 ? "" : "s"}`);
+    }
+  }
+
+  return parts.join(" · ");
+}
+
+// Shows which Status and Category button is pressed. The selected state is also
+// exposed through aria-pressed and a check mark, not color alone.
+function syncFilterButtons() {
+  document.querySelectorAll("[data-status-filter]").forEach((button) => {
+    const selected = button.dataset.statusFilter === statusFilter;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+
+  document.querySelectorAll("[data-category-filter]").forEach((button) => {
+    const selected = button.dataset.categoryFilter === categoryFilter;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
 }
 
 
@@ -1274,7 +1407,8 @@ function openRecipientDetail(recipientId, opener) {
 
   detailState = {
     recipientId,
-    filter: "all",
+    statusFilter: "all",
+    categoryFilter: "all",
     opener,
     resumeAfterEdit: false
   };
@@ -1293,6 +1427,7 @@ function purchaseItemHtml(purchase) {
         <div class="meta">
           ${esc(formatDate(purchase.date))}
           ${purchase.store ? `· ${esc(purchase.store)}` : ""}
+          ${statusBadgeHtml(purchase)}
           ${purchase.wrapped ? '· <span class="badge">Wrapped</span>' : ""}
         </div>
       </div>
@@ -1313,17 +1448,25 @@ function purchaseItemHtml(purchase) {
   `;
 }
 
-function purchaseSectionHtml(type, label, total, count, purchases) {
-  const body = purchases.length
-    ? `<ul class="detail-list">${[...purchases]
-        .sort((a, b) => b.date.localeCompare(a.date))
-        .map(purchaseItemHtml)
-        .join("")}</ul>`
-    : `<p class="empty-note">No ${label} items for this recipient yet.</p>`;
+function detailSectionHtml(status, category, items) {
+  const summary = summarizePurchases(items);
+  const view = wishlistView(summary);
+  const type = `${status}-${category}`;
+  const label = `${STATUS_LABELS[status]} ${CATEGORY_LABELS[category].toLowerCase()}`;
+
+  const heading =
+    status === STATUS_PURCHASED
+      ? `${label} • ${money(summary.purchasedSpend)} • ${itemLabel(items.length)}`
+      : `${label} • ${view.value === "No estimates yet" ? view.value : `${view.value} estimate`} • ${itemLabel(items.length)}${view.missing ? ` • ${view.missing}` : ""}`;
+
+  const body = `<ul class="detail-list">${[...items]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(purchaseItemHtml)
+    .join("")}</ul>`;
 
   return `
     <section class="detail-section" aria-labelledby="detail-${type}-heading">
-      <h3 id="detail-${type}-heading">${label} • ${money(total)} • ${itemLabel(count)}</h3>
+      <h3 id="detail-${type}-heading">${heading}</h3>
       ${body}
     </section>
   `;
@@ -1345,33 +1488,33 @@ function renderRecipientDetail() {
     return;
   }
 
-  const summary = recipientSummary(state.purchases, person.id);
+  const { statusFilter, categoryFilter } = detailState;
+
+  // Only this recipient's purchases are used, matched by recipientId.
+  const mine = purchasesForRecipient(state.purchases, person.id);
+  const summary = summarizePurchases(mine);
+  const wishlist = wishlistView(summary);
 
   $("#recipientTitle").textContent = person.name;
-  $("#recipientTotal").textContent = money(summary.total);
-  $("#detailAllTotal").textContent = money(summary.total);
-  $("#detailAllCount").textContent = itemLabel(summary.count);
-  $("#detailStockingTotal").textContent = money(summary.stockingTotal);
-  $("#detailStockingCount").textContent = itemLabel(summary.stockingCount);
-  $("#detailGiftTotal").textContent = money(summary.giftTotal);
-  $("#detailGiftCount").textContent = itemLabel(summary.giftCount);
+  $("#recipientTotal").textContent = money(summary.purchasedSpend);
+  $("#recipientPurchasedCount").textContent = itemLabel(summary.purchasedCount);
+  $("#recipientWishlistEstimate").textContent = wishlist.value;
+  $("#recipientWishlistDetail").textContent = [wishlist.items, wishlist.missing].filter(Boolean).join(" · ");
+  $("#recipientGiftTotal").textContent = money(summary.purchasedGiftSpend);
+  $("#recipientGiftCount").textContent = itemLabel(summary.purchasedGiftCount);
+  $("#recipientStockingTotal").textContent = money(summary.purchasedStockingSpend);
+  $("#recipientStockingCount").textContent = itemLabel(summary.purchasedStockingCount);
 
-  // The selected category is shown by aria-pressed and a visible style, not colour alone.
-  document.querySelectorAll("[data-detail-filter]").forEach((chip) => {
-    const selected = chip.dataset.detailFilter === detailState.filter;
+  $("#detailStatusAllCount").textContent = mine.length;
+  $("#detailStatusWishlistCount").textContent = summary.wishlistCount;
+  $("#detailStatusPurchasedCount").textContent = summary.purchasedCount;
+  $("#detailCategoryAllCount").textContent = mine.length;
+  $("#detailCategoryGiftCount").textContent = mine.filter((p) => p.type === "Gift").length;
+  $("#detailCategoryStockingCount").textContent = mine.filter((p) => p.type === "Stocking").length;
 
-    chip.classList.toggle("active", selected);
-    chip.setAttribute("aria-pressed", String(selected));
-  });
+  syncDetailFilterButtons();
 
-  const mine = state.purchases.filter(
-    (purchase) => purchase.recipientId === person.id
-  );
-
-  const showStocking = detailState.filter === "all" || detailState.filter === "Stocking";
-  const showGifts = detailState.filter === "all" || detailState.filter === "Gift";
-
-  if (summary.count === 0) {
+  if (mine.length === 0) {
     $("#recipientPurchases").innerHTML = `
       <p class="empty-note">
         No purchases for ${esc(person.name)} yet. Use Add Item on the main screen to add one.
@@ -1381,26 +1524,54 @@ function renderRecipientDetail() {
     return;
   }
 
-  $("#recipientPurchases").innerHTML = [
-    showStocking &&
-      purchaseSectionHtml(
-        "Stocking",
-        "Stocking",
-        summary.stockingTotal,
-        summary.stockingCount,
-        mine.filter((purchase) => purchase.type === "Stocking")
-      ),
-    showGifts &&
-      purchaseSectionHtml(
-        "Gift",
-        "Gifts",
-        summary.giftTotal,
-        summary.giftCount,
-        mine.filter((purchase) => purchase.type === "Gift")
-      )
-  ]
-    .filter(Boolean)
-    .join("");
+  const visible = filterPurchases(mine, {
+    status: statusFilter,
+    category: categoryFilter,
+    recipientNameOf: () => person.name
+  });
+
+  if (!visible.length) {
+    $("#recipientPurchases").innerHTML = `
+      <p class="empty-note">${esc(emptyStateText({ status: statusFilter, category: categoryFilter, anyInFilterBase: false }))}.</p>
+    `;
+
+    return;
+  }
+
+  // Purchased comes first, then Wishlist. Each status is split into Gifts and Stocking.
+  // Groups with no items are left out.
+  const sections = [];
+
+  for (const status of [STATUS_PURCHASED, STATUS_WISHLIST]) {
+    for (const category of ["Gift", "Stocking"]) {
+      if ((statusFilter !== "all" && statusFilter !== status) || (categoryFilter !== "all" && categoryFilter !== category)) {
+        continue;
+      }
+
+      const items = visible.filter((purchase) => purchase.status === status && purchase.type === category);
+
+      if (items.length) {
+        sections.push(detailSectionHtml(status, category, items));
+      }
+    }
+  }
+
+  $("#recipientPurchases").innerHTML = sections.join("");
+}
+
+// Shows which Status and Category button is pressed in the recipient detail view.
+function syncDetailFilterButtons() {
+  document.querySelectorAll("[data-detail-status]").forEach((button) => {
+    const selected = button.dataset.detailStatus === detailState.statusFilter;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+
+  document.querySelectorAll("[data-detail-category]").forEach((button) => {
+    const selected = button.dataset.detailCategory === detailState.categoryFilter;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
 }
 
 function closeRecipientDetail() {
@@ -1430,10 +1601,18 @@ $("#peopleCards").addEventListener("click", (event) => {
 });
 
 $("#recipientDialog").addEventListener("click", (event) => {
-  const chip = event.target.closest("[data-detail-filter]");
+  const statusChip = event.target.closest("[data-detail-status]");
 
-  if (chip && detailState) {
-    detailState.filter = chip.dataset.detailFilter;
+  if (statusChip && detailState) {
+    detailState.statusFilter = statusChip.dataset.detailStatus;
+    renderRecipientDetail();
+    return;
+  }
+
+  const categoryChip = event.target.closest("[data-detail-category]");
+
+  if (categoryChip && detailState) {
+    detailState.categoryFilter = categoryChip.dataset.detailCategory;
     renderRecipientDetail();
     return;
   }
@@ -1709,20 +1888,22 @@ $("#clearSearchBtn").addEventListener("click", () => {
   $("#search").focus();
 });
 
-document.querySelectorAll(".chip[data-filter]").forEach((button) => {
-  button.onclick = () => {
-    document.querySelectorAll(".chip[data-filter]").forEach((chip) => {
-      chip.classList.remove("active");
-      chip.setAttribute("aria-pressed", "false");
-    });
+$("#statusFilters").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-status-filter]");
 
-    button.classList.add("active");
-    button.setAttribute("aria-pressed", "true");
-
-    filter = button.dataset.filter;
-
+  if (button) {
+    statusFilter = button.dataset.statusFilter;
     render();
-  };
+  }
+});
+
+$("#categoryFilters").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-category-filter]");
+
+  if (button) {
+    categoryFilter = button.dataset.categoryFilter;
+    render();
+  }
 });
 
 

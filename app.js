@@ -2057,6 +2057,38 @@ function normalizeKey(key) {
 }
 
 
+// Status values accepted in an import. Case and extra spaces are ignored. No other aliases.
+const IMPORT_STATUS_BY_TEXT = new Map([
+  ["wishlist", STATUS_WISHLIST],
+  ["wish list", STATUS_WISHLIST],
+  ["purchased", STATUS_PURCHASED],
+  ["bought", STATUS_PURCHASED]
+]);
+
+// Returns the status for a Status cell, or null when it is not an accepted value.
+function importStatus(value) {
+  const key = cleanText(value).toLowerCase().replace(/\s+/g, " ");
+
+  return IMPORT_STATUS_BY_TEXT.get(key) ?? null;
+}
+
+// Shortens user text shown in a preview message, so a long cell cannot flood the table.
+function previewText(value) {
+  const text = cleanText(value);
+
+  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+}
+
+// Wrapped is read from a Wrapped column only for Wishlist rows, where it is repaired.
+function requestsWrapped(value) {
+  if (value === true || value === 1) {
+    return true;
+  }
+
+  return ["true", "yes", "y", "1"].includes(cleanText(value).toLowerCase());
+}
+
+
 // Validates one spreadsheet row. Each row stands alone: a bad row never
 // affects the others and never creates a recipient.
 function normalizeRow(row) {
@@ -2088,10 +2120,38 @@ function normalizeRow(row) {
     reasons.push("Missing item");
   }
 
-  const price = parsePrice(pick("price", "cost", "amount"));
+  // A file without a Status column is a legacy import, so every row is Purchased.
+  // A Status column that is present must have an accepted value in every row.
+  const statusCell = fields.status;
+  const status = statusCell === undefined ? STATUS_PURCHASED : importStatus(statusCell);
 
-  if (price.error) {
-    reasons.push(price.error);
+  if (status === null) {
+    reasons.push(
+      isBlank(statusCell)
+        ? "Status is required when the Status column is present"
+        : `Unknown Status "${previewText(statusCell)}". Use Wishlist or Purchased.`
+    );
+  }
+
+  const warnings = [];
+
+  // Wishlist price: a blank cell means no estimate. Purchased price is always required.
+  const priceCell = pick("price", "cost", "amount");
+  let price;
+
+  if (status === STATUS_WISHLIST && isBlank(priceCell)) {
+    price = { value: null };
+  } else {
+    price = parsePrice(priceCell);
+
+    if (price.error) {
+      reasons.push(price.error);
+    }
+  }
+
+  // Wishlist items are never wrapped. A true value is repaired, with a warning, not rejected.
+  if (status === STATUS_WISHLIST && requestsWrapped(pick("wrapped"))) {
+    warnings.push("Wishlist items cannot be wrapped; Wrapped was changed to No.");
   }
 
   let child = cleanText(pick("childname", "child", "person", "recipient"));
@@ -2119,6 +2179,7 @@ function normalizeRow(row) {
 
     valid: reasons.length === 0,
     reasons,
+    warnings,
 
     dateText: isBlank(dateValue) ? "" : String(dateValue).trim(),
     date: date ?? "",
@@ -2126,9 +2187,11 @@ function normalizeRow(row) {
     price: price.value ?? null,
     child,
     type: type ?? "",
+    status,
 
     store: cleanText(pick("store")),
 
+    // Purchased rows keep the importer's existing behavior. Wishlist rows are never wrapped.
     wrapped: false
   };
 }
@@ -2201,6 +2264,23 @@ function parseCSV(text) {
 // Import preview
 // ============================================================
 
+// Price text for the preview. Wishlist shows the estimate or "No estimate", never $0.00 for a blank.
+function importPriceText(row) {
+  if (row.price === null) {
+    return row.status === STATUS_WISHLIST ? "No estimate" : "";
+  }
+
+  return row.status === STATUS_WISHLIST ? `${money(row.price)} estimate` : money(row.price);
+}
+
+// Errors and warnings are labelled separately. A warning never blocks a valid row.
+function importProblemText(row) {
+  return [
+    ...row.reasons.map((reason) => `Error: ${reason}`),
+    ...(row.warnings || []).map((warning) => `Warning: ${warning}`)
+  ].join("; ");
+}
+
 function showImportPreview() {
   const rows = pendingImport;
 
@@ -2224,6 +2304,8 @@ function showImportPreview() {
     }
   });
 
+  const warnedCount = validRows.filter((row) => (row.warnings || []).length).length;
+
   const lines = [
     `${validRows.length} valid row(s) will be imported. ${invalidCount} row(s) will be skipped and are marked in the Problem column.`,
     newRecipients.length
@@ -2232,6 +2314,10 @@ function showImportPreview() {
     "Existing purchases will remain.",
     "Importing the same spreadsheet again adds its rows again and may create duplicate purchases. Duplicate detection is not available yet."
   ];
+
+  if (warnedCount) {
+    lines.push(`${warnedCount} Wishlist row(s) had Wrapped set to Yes. It will be saved as No.`);
+  }
 
   if (rows.length > 100) {
     lines.push(`Showing the first 100 of ${rows.length} rows.`);
@@ -2249,6 +2335,7 @@ function showImportPreview() {
           <th>Price</th>
           <th>Recipient</th>
           <th>Type</th>
+          <th>Status</th>
           <th>Problem</th>
         </tr>
       </thead>
@@ -2265,13 +2352,15 @@ function showImportPreview() {
 
                 <td>${esc(row.item || "Missing")}</td>
 
-                <td>${row.price === null ? "" : esc(money(row.price))}</td>
+                <td>${esc(importPriceText(row))}</td>
 
                 <td>${esc(row.child || "Missing")}</td>
 
                 <td>${esc(row.type || "Missing")}</td>
 
-                <td>${esc(row.reasons.join(", "))}</td>
+                <td>${esc(row.status ? STATUS_LABELS[row.status] : "Invalid")}</td>
+
+                <td>${esc(importProblemText(row))}</td>
 
               </tr>
             `
@@ -2314,6 +2403,22 @@ function findOrAddRecipient(people, name) {
 }
 
 
+// Canonical V4 purchase for an imported row. Only the stored fields are kept.
+function importedPurchase(row, recipientId) {
+  return {
+    id: row.id,
+    date: row.date,
+    item: row.item,
+    price: row.price,
+    recipientId,
+    type: row.type,
+    store: row.store,
+    wrapped: row.wrapped,
+    status: row.status
+  };
+}
+
+
 $("#confirmImport").onclick = () => {
   const validRows = pendingImport.filter((row) => row.valid);
 
@@ -2324,13 +2429,17 @@ $("#confirmImport").onclick = () => {
   // Build the new state on a copy. Nothing changes unless the save succeeds.
   const next = JSON.parse(JSON.stringify(state));
 
-  const purchases = validRows.map(
-    ({ valid, reasons, dateText, child, ...row }) => ({
-      ...row,
-      status: STATUS_PURCHASED,
-      recipientId: findOrAddRecipient(next.people, child).id
-    })
+  const purchases = validRows.map((row) =>
+    importedPurchase(row, findOrAddRecipient(next.people, row.child).id)
   );
+
+  // Every canonical record passes the strict V4 validator. A failure cancels the import.
+  const problem = purchases.map((purchase) => validateV4Purchase(purchase)).find(Boolean);
+
+  if (problem) {
+    alert(`The import was cancelled because a row is not valid: ${problem}. Nothing was imported.`);
+    return;
+  }
 
   next.purchases.push(...purchases);
 
